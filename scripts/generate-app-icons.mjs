@@ -1,4 +1,4 @@
-// Package the owner-selected original artwork; never redraw, mask, or recolor it.
+// Package the full-glass icon; retain the original hybrid and blueprint separately.
 // Run: npm run icons:generate (macOS), or npm run icons:check on any platform.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -12,8 +12,10 @@ import { fileURLToPath } from 'node:url'
 const script = fileURLToPath(import.meta.url)
 const root = resolve(dirname(script), '..')
 const manifestPath = 'assets/branding/manifest.json'
-const sourcePath = 'assets/branding/panepilot-hybrid.png'
-const approvedSourceSha256 = '2e2575b43c4047544e86a709a01c6d78396928d3c9d80592596026cbd1a47041'
+const sourcePath = 'assets/branding/panepilot-glass.png'
+const shippingSourceSha256 = '125b007007214669f057a5d7821cae62f29e04c1e1f85186d221873ed25e3d8e'
+const referencePath = 'assets/branding/panepilot-hybrid.png'
+const originalReferenceSha256 = '2e2575b43c4047544e86a709a01c6d78396928d3c9d80592596026cbd1a47041'
 const representations = [
   [16, 1], [16, 2], [32, 1], [32, 2], [128, 1],
   [128, 2], [256, 1], [256, 2], [512, 1], [512, 2]
@@ -26,15 +28,18 @@ function pngDimensions(bytes) {
   return [bytes.readUInt32BE(16), bytes.readUInt32BE(20)]
 }
 
-function svgWrapper(png, size) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-labelledby="title"><title id="title">PanePilot — original glass and blueprint artwork</title><image width="${size}" height="${size}" href="data:image/png;base64,${png.toString('base64')}"/></svg>\n`
+function svgWrapper(png, size, variant = 'full-glass app icon') {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-labelledby="title"><title id="title">PanePilot — ${variant}</title><image width="${size}" height="${size}" href="data:image/png;base64,${png.toString('base64')}"/></svg>\n`
 }
 
 async function check() {
   const manifest = JSON.parse(await readFile(join(root, manifestPath), 'utf8'))
   assert.equal(manifest.generatorSha256, hash(await readFile(script)), 'Icon exporter changed; run npm run icons:generate')
-  assert.equal(manifest.source.sha256, approvedSourceSha256, 'The selected original, not a redraw, must remain the source')
-  assert.equal(hash(await readFile(join(root, sourcePath))), approvedSourceSha256, 'Original artwork must remain byte-for-byte unchanged')
+  assert.equal(manifest.defaultVariant, 'glass', 'Only the full-glass icon ships in the app')
+  assert.equal(manifest.source.path, sourcePath)
+  assert.equal(manifest.source.sha256, shippingSourceSha256, 'The full-glass master must remain the app source')
+  assert.equal(hash(await readFile(join(root, sourcePath))), shippingSourceSha256, 'Do not change the app master while resizing')
+  assert.equal(hash(await readFile(join(root, referencePath))), originalReferenceSha256, 'The original half-and-half artwork must remain unchanged')
   assert.deepEqual(manifest.source.pixels, [1254, 1254])
   assert.equal(manifest.transformation, 'uniform-resize-only')
   for (const [path, expected] of Object.entries(manifest.files)) {
@@ -60,7 +65,7 @@ async function check() {
     if (nativeType === 'ic04' || nativeType === 'ic05') assert.equal(bytes.toString('ascii', 0, 4), 'ARGB', nativeType)
     else assert.deepEqual(pngDimensions(bytes), [size, size], type)
   }
-  console.log('Original artwork verified byte-for-byte; resize-only exports and all ten native macOS representations match their hashes.')
+  console.log('Full-glass app icon verified; original half-and-half preserved; separate blueprint retained; resize-only exports and all ten macOS representations match.')
 }
 
 async function generate() {
@@ -80,26 +85,31 @@ async function generate() {
     files[relative] = { sha256: hash(bytes), ...(pixels ? { pixels } : {}) }
   }
   try {
-    const original = await readFile(join(root, sourcePath))
-    assert.equal(hash(original), approvedSourceSha256, 'Do not regenerate from the rejected vector reconstruction')
-    assert.deepEqual(pngDimensions(original), [1254, 1254])
-    files[sourcePath] = { sha256: hash(original), pixels: [1254, 1254] }
-    // Retain earlier full-glass/full-blueprint explorations, but never ship them.
-    for (const path of ['panepilot-glass.svg', 'panepilot-glass.png', 'panepilot-blueprint.svg', 'panepilot-blueprint.png', 'panepilot-mark.svg']) {
-      const relative = `assets/branding/${path}`
+    const artwork = await readFile(join(root, sourcePath))
+    assert.equal(hash(artwork), shippingSourceSha256, 'Package the full-glass master, not a blueprint or vector redraw')
+    assert.equal(hash(await readFile(join(root, referencePath))), originalReferenceSha256)
+    assert.deepEqual(pngDimensions(artwork), [1254, 1254])
+    for (const variant of ['glass', 'hybrid', 'blueprint']) {
+      const relative = `assets/branding/panepilot-${variant}.png`
       const bytes = await readFile(join(root, relative))
-      files[relative] = { sha256: hash(bytes), ...(path.endsWith('.png') ? { pixels: pngDimensions(bytes) } : {}) }
+      const pixels = pngDimensions(bytes)
+      assert.deepEqual(pixels, [1254, 1254], 'Matched family canvases')
+      files[relative] = { sha256: hash(bytes), pixels }
+      await save(`assets/branding/panepilot-${variant}.svg`, svgWrapper(bytes, pixels[0], variant))
+    }
+    for (const relative of ['assets/branding/panepilot-mark.svg', 'assets/branding/variant-prompts.md']) {
+      files[relative] = { sha256: hash(await readFile(join(root, relative))) }
     }
     await app.whenReady()
     window = new BrowserWindow({ width: 1024, height: 1024, show: false,
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !['data:', 'about:'].includes(new URL(details.url).protocol) }))
     await window.loadURL('data:text/html,<meta charset="utf-8">')
-    const data = 'data:image/png;base64,' + original.toString('base64')
+    const data = 'data:image/png;base64,' + artwork.toString('base64')
     const render = async (size) => {
       const result = await window.webContents.executeJavaScript(`(async () => {
         const image = new Image(); image.src = ${JSON.stringify(data)}; await image.decode();
-        if(image.naturalWidth!==1254||image.naturalHeight!==1254)throw new Error('Unexpected original dimensions');
+        if(image.naturalWidth!==1254||image.naturalHeight!==1254)throw new Error('Unexpected master dimensions');
         const canvas=document.createElement('canvas'); canvas.width=canvas.height=${size};
         const context=canvas.getContext('2d'); context.imageSmoothingQuality='high';
         context.drawImage(image,0,0,${size},${size});
@@ -107,12 +117,11 @@ async function generate() {
         const alpha=(x,y)=>rgba[(y*${size}+x)*4+3];
         return {png:canvas.toDataURL('image/png').split(',')[1],corners:[alpha(0,0),alpha(${size - 1},0),alpha(0,${size - 1}),alpha(${size - 1},${size - 1})]};
       })()`)
-      assert.deepEqual(result.corners, [255, 255, 255, 255], 'Preserve the original opaque backdrop; do not apply a new mask')
+      assert.deepEqual(result.corners, [255, 255, 255, 255], 'Preserve the master backdrop; do not apply a new mask')
       return Buffer.from(result.png, 'base64')
     }
     const main = await render(1024)
     const ui = await render(128)
-    await save('assets/branding/panepilot-hybrid.svg', svgWrapper(original, 1254))
     await save('build/icon.png', main, [1024, 1024])
     await save('build/icon-ui.png', ui, [128, 128])
     await save('build/icon.svg', svgWrapper(ui, 128))
@@ -124,8 +133,9 @@ async function generate() {
     execFileSync('iconutil', ['--convert', 'icns', '--output', join(root, 'build/icon.icns'), join(root, 'build/icon.iconset')])
     files['build/icon.icns'] = { sha256: hash(await readFile(join(root, 'build/icon.icns'))) }
     await writeFile(join(root, manifestPath), JSON.stringify({
-      version: 2, defaultVariant: 'original-hybrid', canvas: [1024, 1024],
-      source: { path: sourcePath, sha256: approvedSourceSha256, pixels: [1254, 1254] },
+      version: 3, defaultVariant: 'glass', canvas: [1024, 1024],
+      source: { path: sourcePath, sha256: shippingSourceSha256, pixels: [1254, 1254] },
+      originalReference: { path: referencePath, sha256: originalReferenceSha256, pixels: [1254, 1254] },
       transformation: 'uniform-resize-only', transparentOuterPadding: false,
       generatorSha256: hash(await readFile(script)), files
     }, null, 2) + '\n')

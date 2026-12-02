@@ -1,11 +1,19 @@
 {
-  "version": 2,
-  "defaultVariant": "original-hybrid",
+  "version": 3,
+  "defaultVariant": "glass",
   "canvas": [
     1024,
     1024
   ],
   "source": {
+    "path": "assets/branding/panepilot-glass.png",
+    "sha256": "125b007007214669f057a5d7821cae62f29e04c1e1f85186d221873ed25e3d8e",
+    "pixels": [
+      1254,
+      1254
+    ]
+  },
+  "originalReference": {
     "path": "assets/branding/panepilot-hybrid.png",
     "sha256": "2e2575b43c4047544e86a709a01c6d78396928d3c9d80592596026cbd1a47041",
     "pixels": [
@@ -15,8 +23,18 @@
   },
   "transformation": "uniform-resize-only",
   "transparentOuterPadding": false,
-  "generatorSha256": "5baf98b23b5b519415a2179a996faf4ebac904e7ca870d33cc63901c6046d71f",
+  "generatorSha256": "f4cf23f99b3dd9fcf317da67e04e5eaef215c7d5404115deaa30b6022c2b3899",
   "files": {
+    "assets/branding/panepilot-glass.png": {
+      "sha256": "125b007007214669f057a5d7821cae62f29e04c1e1f85186d221873ed25e3d8e",
+      "pixels": [
+        1254,
+        1254
+      ]
+    },
+    "assets/branding/panepilot-glass.svg": {
+      "sha256": "a0e94dae017e9b27b6a8390a819d50c0d57bd74f5240a1043bae503cd52eb757"
+    },
     "assets/branding/panepilot-hybrid.png": {
       "sha256": "2e2575b43c4047544e86a709a01c6d78396928d3c9d80592596026cbd1a47041",
       "pixels": [
@@ -24,124 +42,117 @@
         1254
       ]
     },
-    "assets/branding/panepilot-glass.svg": {
-      "sha256": "694c1eb69e68d02980a052da7fa2d1db5b7a7abf07660bcf2c719cc2cc226286"
+    "assets/branding/panepilot-hybrid.svg": {
+      "sha256": "b5eb1d66c1b3358033c46d14ffe9a2cf10911a0bae8ecf39de88fdbdec7d280c"
     },
-    "assets/branding/panepilot-glass.png": {
-      "sha256": "ca04ac1e63f72abd814e1006a8e3dcf265765f7e04c943552f2fac84f1218236",
+    "assets/branding/panepilot-blueprint.png": {
+      "sha256": "ed3b2095394061b49682b8282e92a0c44e7d7cbe05403da1fa1f392df783a22f",
       "pixels": [
-        1024,
-        1024
+        1254,
+        1254
       ]
     },
     "assets/branding/panepilot-blueprint.svg": {
-      "sha256": "6efa6338c249ce1e92bf0f45be23602826ba76169ee20e2d31136562c5df1cf4"
-    },
-    "assets/branding/panepilot-blueprint.png": {
-      "sha256": "86174741c2dc5d38efc7a9d35f41358e41fec7efd3cd776f183f4b9010a0ab57",
-      "pixels": [
-        1024,
-        1024
-      ]
+      "sha256": "01484bbcb4ec690847e7b2cb131d10411554ec80dfeafc3c0e5f949cb495c63c"
     },
     "assets/branding/panepilot-mark.svg": {
       "sha256": "419d8108bc7583b94dc6e53b853ef9d7172a078ceff374ace30ccfbcb141b5a8"
     },
-    "assets/branding/panepilot-hybrid.svg": {
-      "sha256": "2a51609fbd0e50520173a7c86e895e5680a1ef6eeac2e5438965f2decdf07725"
+    "assets/branding/variant-prompts.md": {
+      "sha256": "e04438ad8b0741be6f56f21504c8e3984d819dfb8698691a305162216f0bf2ab"
     },
     "build/icon.png": {
-      "sha256": "4d426a3a9640e03f7591164984c2583f1fc105e86fba86790b390425cb679ebc",
+      "sha256": "b20e78cefe87e47ca59992f18cb8c5af108bfd487761b8548006ffd4496e933a",
       "pixels": [
         1024,
         1024
       ]
     },
     "build/icon-ui.png": {
-      "sha256": "827392a437a616f33697f3fa124f13dd92a3be996ca4c177f1ead4fdcccac47a",
+      "sha256": "9d29883a1c749d14c376cb346f97ae8b0b11245ef80b0ed99a150c467b7210a7",
       "pixels": [
         128,
         128
       ]
     },
     "build/icon.svg": {
-      "sha256": "7c07c684855de62d5645bb370a8bc86964af8723bd7602dc1832cf09858948de"
+      "sha256": "7b0d7df279b5c47184ec8442f4d26053386e76f2202046d0f53031fcd0a74e94"
     },
     "docs/app/favicon.svg": {
-      "sha256": "7c07c684855de62d5645bb370a8bc86964af8723bd7602dc1832cf09858948de"
+      "sha256": "7b0d7df279b5c47184ec8442f4d26053386e76f2202046d0f53031fcd0a74e94"
     },
     "build/icon.iconset/icon_16x16.png": {
-      "sha256": "22408cac1569b1c15d4c97cd2f177b3d89bfb236bc670303ab15b45ba4b8ecde",
+      "sha256": "426621f2b7a0df2ed01ed924f65e1163900ccf754938a344d493121d5bd4b334",
       "pixels": [
         16,
         16
       ]
     },
     "build/icon.iconset/icon_16x16@2x.png": {
-      "sha256": "fb27dc9ecfb9bd0ad9b4a27dc00c785381e86d8a7524ea3c39861e8dabb6ec5e",
+      "sha256": "d5678570e8aa09005b1b318f7a52bf636a9adcdb3b0ef6ab441b15c7d831fb38",
       "pixels": [
         32,
         32
       ]
     },
     "build/icon.iconset/icon_32x32.png": {
-      "sha256": "fb27dc9ecfb9bd0ad9b4a27dc00c785381e86d8a7524ea3c39861e8dabb6ec5e",
+      "sha256": "d5678570e8aa09005b1b318f7a52bf636a9adcdb3b0ef6ab441b15c7d831fb38",
       "pixels": [
         32,
         32
       ]
     },
     "build/icon.iconset/icon_32x32@2x.png": {
-      "sha256": "a164c2eb68eb960b6603eb1cf9a88f2fc5ba57a69d653b0a720f8294df0b932d",
+      "sha256": "e6363a554f5fa9eb00c87c9903a3d37031e86c3a64810a675790aea972e56f13",
       "pixels": [
         64,
         64
       ]
     },
     "build/icon.iconset/icon_128x128.png": {
-      "sha256": "827392a437a616f33697f3fa124f13dd92a3be996ca4c177f1ead4fdcccac47a",
+      "sha256": "9d29883a1c749d14c376cb346f97ae8b0b11245ef80b0ed99a150c467b7210a7",
       "pixels": [
         128,
         128
       ]
     },
     "build/icon.iconset/icon_128x128@2x.png": {
-      "sha256": "81725d6506da474ff1268194a872e8e56414ff6deba3d102cd113b68b120502c",
+      "sha256": "06ba9c2a64b598c764f9141f05556574a68c74d95f48b31a00c37787173cd5d1",
       "pixels": [
         256,
         256
       ]
     },
     "build/icon.iconset/icon_256x256.png": {
-      "sha256": "81725d6506da474ff1268194a872e8e56414ff6deba3d102cd113b68b120502c",
+      "sha256": "06ba9c2a64b598c764f9141f05556574a68c74d95f48b31a00c37787173cd5d1",
       "pixels": [
         256,
         256
       ]
     },
     "build/icon.iconset/icon_256x256@2x.png": {
-      "sha256": "ea9d3b397fd2b1b525e964249c82f3c86a4106a7b2cbdcb62bc1afe53eed8230",
+      "sha256": "d729ccfe04a54e418b8aab9d770b021c22a7befde69ec4a1b04f96dec747a70b",
       "pixels": [
         512,
         512
       ]
     },
     "build/icon.iconset/icon_512x512.png": {
-      "sha256": "ea9d3b397fd2b1b525e964249c82f3c86a4106a7b2cbdcb62bc1afe53eed8230",
+      "sha256": "d729ccfe04a54e418b8aab9d770b021c22a7befde69ec4a1b04f96dec747a70b",
       "pixels": [
         512,
         512
       ]
     },
     "build/icon.iconset/icon_512x512@2x.png": {
-      "sha256": "4d426a3a9640e03f7591164984c2583f1fc105e86fba86790b390425cb679ebc",
+      "sha256": "b20e78cefe87e47ca59992f18cb8c5af108bfd487761b8548006ffd4496e933a",
       "pixels": [
         1024,
         1024
       ]
     },
     "build/icon.icns": {
-      "sha256": "7f8f938aa732a422701c0110b0cd3232262f9b69167399ea6bca12d360d38d8a"
+      "sha256": "d65214118edfee0a64d296a6b075ed9b1402c1b051509c1e2f0d53eb54de57d8"
     }
   }
 }
