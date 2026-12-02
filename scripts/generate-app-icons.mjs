@@ -8,12 +8,13 @@ import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { verifyGlassColorMatch } from './match-icon-glass.mjs'
 
 const script = fileURLToPath(import.meta.url)
 const root = resolve(dirname(script), '..')
 const manifestPath = 'assets/branding/manifest.json'
 const sourcePath = 'assets/branding/panepilot-glass.png'
-const shippingSourceSha256 = '125b007007214669f057a5d7821cae62f29e04c1e1f85186d221873ed25e3d8e'
+const shippingSourceSha256 = '2cedff32da639116c6de3925660358e55d04060e0429e261e18471abab7eda96'
 const referencePath = 'assets/branding/panepilot-hybrid.png'
 const originalReferenceSha256 = '2e2575b43c4047544e86a709a01c6d78396928d3c9d80592596026cbd1a47041'
 const representations = [
@@ -33,6 +34,7 @@ function svgWrapper(png, size, variant = 'full-glass app icon') {
 }
 
 async function check() {
+  await verifyGlassColorMatch()
   const manifest = JSON.parse(await readFile(join(root, manifestPath), 'utf8'))
   assert.equal(manifest.generatorSha256, hash(await readFile(script)), 'Icon exporter changed; run npm run icons:generate')
   assert.equal(manifest.defaultVariant, 'glass', 'Only the full-glass icon ships in the app')
@@ -97,7 +99,7 @@ async function generate() {
       files[relative] = { sha256: hash(bytes), pixels }
       await save(`assets/branding/panepilot-${variant}.svg`, svgWrapper(bytes, pixels[0], variant))
     }
-    for (const relative of ['assets/branding/panepilot-mark.svg', 'assets/branding/variant-prompts.md']) {
+    for (const relative of ['assets/branding/panepilot-mark.svg', 'assets/branding/variant-prompts.md', 'assets/branding/color-match.json', 'assets/branding/sources/glass-completion.png', 'scripts/match-icon-glass.mjs']) {
       files[relative] = { sha256: hash(await readFile(join(root, relative))) }
     }
     await app.whenReady()
@@ -106,6 +108,27 @@ async function generate() {
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !['data:', 'about:'].includes(new URL(details.url).protocol) }))
     await window.loadURL('data:text/html,<meta charset="utf-8">')
     const data = 'data:image/png;base64,' + artwork.toString('base64')
+    const referenceData = 'data:image/png;base64,' + (await readFile(join(root, referencePath))).toString('base64')
+    const colorProof = JSON.parse(await readFile(join(root, 'assets/branding/color-match.json'), 'utf8'))
+    // Independent browser decoding also checks that the copied colors really match
+    // on screen, rather than relying solely on our lossless PNG decoder.
+    const decodedMatch = await window.webContents.executeJavaScript(`(async () => {
+      const decode=async(src)=>{const image=new Image();image.src=src;await image.decode();
+        const canvas=document.createElement('canvas');canvas.width=canvas.height=1254;
+        const context=canvas.getContext('2d');context.drawImage(image,0,0);
+        return context.getImageData(0,0,1254,1254).data;};
+      const [reference,master]=await Promise.all([decode(${JSON.stringify(referenceData)}),decode(${JSON.stringify(data)})]);
+      let maxDifference=0,samples=0;
+      for(const {rectangle:[x0,y0,x1,y1]} of ${JSON.stringify(colorProof.pixelProof.patches)}) {
+        for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)for(let c=0;c<4;c++){
+          const i=(y*1254+x)*4+c;maxDifference=Math.max(maxDifference,Math.abs(reference[i]-master[i]));samples++;
+        }
+      }
+      return {maxDifference,samples};
+    })()`)
+    assert.equal(decodedMatch.maxDifference, 0, 'Browser-decoded glass colors match the hybrid exactly')
+    assert.ok(decodedMatch.samples > 100_000)
+    console.log(`Browser-decoded color match: ${decodedMatch.samples} channel samples, zero difference.`)
     const render = async (size) => {
       const result = await window.webContents.executeJavaScript(`(async () => {
         const image = new Image(); image.src = ${JSON.stringify(data)}; await image.decode();
@@ -133,9 +156,10 @@ async function generate() {
     execFileSync('iconutil', ['--convert', 'icns', '--output', join(root, 'build/icon.icns'), join(root, 'build/icon.iconset')])
     files['build/icon.icns'] = { sha256: hash(await readFile(join(root, 'build/icon.icns'))) }
     await writeFile(join(root, manifestPath), JSON.stringify({
-      version: 3, defaultVariant: 'glass', canvas: [1024, 1024],
+      version: 4, defaultVariant: 'glass', canvas: [1024, 1024],
       source: { path: sourcePath, sha256: shippingSourceSha256, pixels: [1254, 1254] },
       originalReference: { path: referencePath, sha256: originalReferenceSha256, pixels: [1254, 1254] },
+      colorMatchProof: 'assets/branding/color-match.json',
       transformation: 'uniform-resize-only', transparentOuterPadding: false,
       generatorSha256: hash(await readFile(script)), files
     }, null, 2) + '\n')

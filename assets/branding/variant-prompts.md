@@ -1,6 +1,16 @@
 # PanePilot variant edit prompts
 
-Mode: built-in image editing. Both edits use `panepilot-hybrid.png` as the sole reference. The original half-and-half artwork is retained unchanged; these are matching edited variants, not claims of pixel-identical reconstructions of unseen halves. Native and UI exports only resize the selected full-glass PNG after this editing step.
+Initial mode: built-in image editing. Both initial completions used `panepilot-hybrid.png` as the sole reference. The original half-and-half artwork is retained unchanged. These prompts document the initial completion, not the later deterministic production color match described below.
+
+## Production color correction — no AI generation
+
+After the owner approved pixel-based compositing, `scripts/match-icon-glass.mjs`
+became the source of the final glass master. It copies the original left-side glass
+pixels (excluding two technical annotations and the center-seam blend), and grades
+the existing completed right side with bounded per-material curves. It preserves
+the original's exact sample values, rather than interpreting a color-edit prompt.
+The original completion is retained at `sources/glass-completion.png`;
+`color-match.json` records verification. Run `npm run icons:match` to reproduce it.
 
 ## Full-glass app icon
 

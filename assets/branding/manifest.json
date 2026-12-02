@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "defaultVariant": "glass",
   "canvas": [
     1024,
@@ -7,7 +7,7 @@
   ],
   "source": {
     "path": "assets/branding/panepilot-glass.png",
-    "sha256": "125b007007214669f057a5d7821cae62f29e04c1e1f85186d221873ed25e3d8e",
+    "sha256": "2cedff32da639116c6de3925660358e55d04060e0429e261e18471abab7eda96",
     "pixels": [
       1254,
       1254
@@ -21,19 +21,20 @@
       1254
     ]
   },
+  "colorMatchProof": "assets/branding/color-match.json",
   "transformation": "uniform-resize-only",
   "transparentOuterPadding": false,
-  "generatorSha256": "f4cf23f99b3dd9fcf317da67e04e5eaef215c7d5404115deaa30b6022c2b3899",
+  "generatorSha256": "6406cd049661dc8c0d7050e450cf5a85fecfe6309b6dea91e4cd7ea1b68d348b",
   "files": {
     "assets/branding/panepilot-glass.png": {
-      "sha256": "125b007007214669f057a5d7821cae62f29e04c1e1f85186d221873ed25e3d8e",
+      "sha256": "2cedff32da639116c6de3925660358e55d04060e0429e261e18471abab7eda96",
       "pixels": [
         1254,
         1254
       ]
     },
     "assets/branding/panepilot-glass.svg": {
-      "sha256": "a0e94dae017e9b27b6a8390a819d50c0d57bd74f5240a1043bae503cd52eb757"
+      "sha256": "981a8a139acac069146befe747d9f94dda7357c9800d16325cfb2783af1a9953"
     },
     "assets/branding/panepilot-hybrid.png": {
       "sha256": "2e2575b43c4047544e86a709a01c6d78396928d3c9d80592596026cbd1a47041",
@@ -59,100 +60,109 @@
       "sha256": "419d8108bc7583b94dc6e53b853ef9d7172a078ceff374ace30ccfbcb141b5a8"
     },
     "assets/branding/variant-prompts.md": {
-      "sha256": "e04438ad8b0741be6f56f21504c8e3984d819dfb8698691a305162216f0bf2ab"
+      "sha256": "55b8d57492308b0775cdd5006d196f72288cdf21094639db6b3b50518cdc6f24"
+    },
+    "assets/branding/color-match.json": {
+      "sha256": "e3b4e884b471b4fdbba5129dbf57b53927b26cfc572f6d4af224857d0611d41c"
+    },
+    "assets/branding/sources/glass-completion.png": {
+      "sha256": "125b007007214669f057a5d7821cae62f29e04c1e1f85186d221873ed25e3d8e"
+    },
+    "scripts/match-icon-glass.mjs": {
+      "sha256": "d507eaafe53a783bde2c6a118b5e3caae2741e53560b9863ee13b000c20f3ec6"
     },
     "build/icon.png": {
-      "sha256": "b20e78cefe87e47ca59992f18cb8c5af108bfd487761b8548006ffd4496e933a",
+      "sha256": "d767f46bad672e732ebec1697bf053dce6eaf8b55707c956db6bedbad8473462",
       "pixels": [
         1024,
         1024
       ]
     },
     "build/icon-ui.png": {
-      "sha256": "9d29883a1c749d14c376cb346f97ae8b0b11245ef80b0ed99a150c467b7210a7",
+      "sha256": "6f9095eb83d4780b7d551968fea230c8e4a6dd520b9300dfece12302cd7fc226",
       "pixels": [
         128,
         128
       ]
     },
     "build/icon.svg": {
-      "sha256": "7b0d7df279b5c47184ec8442f4d26053386e76f2202046d0f53031fcd0a74e94"
+      "sha256": "c4a223a146a143a173a4642497eba9b4603d72a5509c58f0468116c1d5a5a5b5"
     },
     "docs/app/favicon.svg": {
-      "sha256": "7b0d7df279b5c47184ec8442f4d26053386e76f2202046d0f53031fcd0a74e94"
+      "sha256": "c4a223a146a143a173a4642497eba9b4603d72a5509c58f0468116c1d5a5a5b5"
     },
     "build/icon.iconset/icon_16x16.png": {
-      "sha256": "426621f2b7a0df2ed01ed924f65e1163900ccf754938a344d493121d5bd4b334",
+      "sha256": "dcf39a504549daade33449c0dc097e2b1f96ceddfe888089a233a85f9a477842",
       "pixels": [
         16,
         16
       ]
     },
     "build/icon.iconset/icon_16x16@2x.png": {
-      "sha256": "d5678570e8aa09005b1b318f7a52bf636a9adcdb3b0ef6ab441b15c7d831fb38",
+      "sha256": "8ba7f33ac3ae430d8df3aae939ac9dee6e297cbcda71c5d86ee61b5e9e414ddd",
       "pixels": [
         32,
         32
       ]
     },
     "build/icon.iconset/icon_32x32.png": {
-      "sha256": "d5678570e8aa09005b1b318f7a52bf636a9adcdb3b0ef6ab441b15c7d831fb38",
+      "sha256": "8ba7f33ac3ae430d8df3aae939ac9dee6e297cbcda71c5d86ee61b5e9e414ddd",
       "pixels": [
         32,
         32
       ]
     },
     "build/icon.iconset/icon_32x32@2x.png": {
-      "sha256": "e6363a554f5fa9eb00c87c9903a3d37031e86c3a64810a675790aea972e56f13",
+      "sha256": "1ba30ddc1f4c30373e677e51595c63c64146fc1c4b21a42b724e01acd03f4e54",
       "pixels": [
         64,
         64
       ]
     },
     "build/icon.iconset/icon_128x128.png": {
-      "sha256": "9d29883a1c749d14c376cb346f97ae8b0b11245ef80b0ed99a150c467b7210a7",
+      "sha256": "6f9095eb83d4780b7d551968fea230c8e4a6dd520b9300dfece12302cd7fc226",
       "pixels": [
         128,
         128
       ]
     },
     "build/icon.iconset/icon_128x128@2x.png": {
-      "sha256": "06ba9c2a64b598c764f9141f05556574a68c74d95f48b31a00c37787173cd5d1",
+      "sha256": "2f9b4aff2ff5e5177fbc9a9a398c5ea254db9878ab5c5f5b91770623a4245bcf",
       "pixels": [
         256,
         256
       ]
     },
     "build/icon.iconset/icon_256x256.png": {
-      "sha256": "06ba9c2a64b598c764f9141f05556574a68c74d95f48b31a00c37787173cd5d1",
+      "sha256": "2f9b4aff2ff5e5177fbc9a9a398c5ea254db9878ab5c5f5b91770623a4245bcf",
       "pixels": [
         256,
         256
       ]
     },
     "build/icon.iconset/icon_256x256@2x.png": {
-      "sha256": "d729ccfe04a54e418b8aab9d770b021c22a7befde69ec4a1b04f96dec747a70b",
+      "sha256": "e26edd85de66f1f7a3f86fd26d3d39f079c4a60ba41d7bc16ec8d2dc59649496",
       "pixels": [
         512,
         512
       ]
     },
     "build/icon.iconset/icon_512x512.png": {
-      "sha256": "d729ccfe04a54e418b8aab9d770b021c22a7befde69ec4a1b04f96dec747a70b",
+      "sha256": "e26edd85de66f1f7a3f86fd26d3d39f079c4a60ba41d7bc16ec8d2dc59649496",
       "pixels": [
         512,
         512
       ]
     },
     "build/icon.iconset/icon_512x512@2x.png": {
-      "sha256": "b20e78cefe87e47ca59992f18cb8c5af108bfd487761b8548006ffd4496e933a",
+      "sha256": "d767f46bad672e732ebec1697bf053dce6eaf8b55707c956db6bedbad8473462",
       "pixels": [
         1024,
         1024
       ]
     },
     "build/icon.icns": {
-      "sha256": "d65214118edfee0a64d296a6b075ed9b1402c1b051509c1e2f0d53eb54de57d8"
+      "sha256": "72caf4d06be64a4c10e79aa32370b8ae05b7d1bb60f92967fe0ad3b5c1b84b28"
     }
   }
 }

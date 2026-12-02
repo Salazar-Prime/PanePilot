@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "method": "original-left-pixels; bounded per-material color curves on existing right-side pixels",
+  "reference": {
+    "path": "assets/branding/panepilot-hybrid.png",
+    "sha256": "2e2575b43c4047544e86a709a01c6d78396928d3c9d80592596026cbd1a47041"
+  },
+  "base": {
+    "path": "assets/branding/sources/glass-completion.png",
+    "sha256": "125b007007214669f057a5d7821cae62f29e04c1e1f85186d221873ed25e3d8e"
+  },
+  "outputSha256": "2cedff32da639116c6de3925660358e55d04060e0429e261e18471abab7eda96",
+  "matcherSha256": "d507eaafe53a783bde2c6a118b5e3caae2741e53560b9863ee13b000c20f3ec6",
+  "cleanupRectangles": [
+    [
+      413,
+      497,
+      574,
+      502
+    ],
+    [
+      463,
+      744,
+      490,
+      773
+    ]
+  ],
+  "seamBlendX": [
+    600,
+    621
+  ],
+  "samples": {
+    "forest": 80314,
+    "mint": 32426
+  },
+  "pixelProof": {
+    "exactSourcePixels": 749906,
+    "maxCopiedChannelDifference": 0,
+    "patches": [
+      {
+        "name": "upper forest tile",
+        "rectangle": [
+          250,
+          150,
+          300,
+          200
+        ],
+        "meanRGB": [
+          41.2616,
+          149.7348,
+          114.2888
+        ],
+        "maxChannelDifference": 0
+      },
+      {
+        "name": "middle forest tile",
+        "rectangle": [
+          150,
+          500,
+          200,
+          550
+        ],
+        "meanRGB": [
+          3.8564,
+          84.7944,
+          68.4204
+        ],
+        "maxChannelDifference": 0
+      },
+      {
+        "name": "lower forest tile",
+        "rectangle": [
+          180,
+          850,
+          230,
+          900
+        ],
+        "meanRGB": [
+          0.6272,
+          59.924,
+          50.0032
+        ],
+        "maxChannelDifference": 0
+      },
+      {
+        "name": "top mint band",
+        "rectangle": [
+          480,
+          280,
+          580,
+          320
+        ],
+        "meanRGB": [
+          178.4483,
+          242.1763,
+          211.168
+        ],
+        "maxChannelDifference": 0
+      },
+      {
+        "name": "mint stem",
+        "rectangle": [
+          330,
+          520,
+          380,
+          620
+        ],
+        "meanRGB": [
+          162.0224,
+          236.4928,
+          202.4484
+        ],
+        "maxChannelDifference": 0
+      },
+      {
+        "name": "lower mint stem",
+        "rectangle": [
+          330,
+          850,
+          380,
+          940
+        ],
+        "meanRGB": [
+          160.0573,
+          237.1467,
+          201.5591
+        ],
+        "maxChannelDifference": 0
+      },
+      {
+        "name": "mint bowl base",
+        "rectangle": [
+          480,
+          660,
+          580,
+          710
+        ],
+        "meanRGB": [
+          152.3492,
+          230.8428,
+          194.5742
+        ],
+        "maxChannelDifference": 0
+      }
+    ]
+  }
+}
