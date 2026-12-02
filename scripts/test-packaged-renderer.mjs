@@ -86,6 +86,20 @@ if (!process.versions.electron) {
       ` })
       await window.loadFile(index)
       await waitFor('document.querySelectorAll(".project-row").length === 2', 'synthetic projects mounted')
+      await waitFor('document.querySelector(".sidebar-brand .brand-mark img")?.naturalWidth === 128', 'packaged PanePilot icon decoded')
+      const brandIcon = await evaluate(`(() => {
+        const image=document.querySelector('.sidebar-brand .brand-mark img');
+        const rect=image.getBoundingClientRect();
+        return {source:image.currentSrc,width:rect.width,height:rect.height,naturalWidth:image.naturalWidth,naturalHeight:image.naturalHeight,background:getComputedStyle(image.parentElement).backgroundImage};
+      })()`)
+      assert.ok(brandIcon.source.includes('/app.asar/out/renderer/assets/icon-ui-'), 'Sidebar icon loads from the packaged archive')
+      assert.deepEqual([brandIcon.width, brandIcon.height, brandIcon.naturalWidth, brandIcon.naturalHeight], [32, 32, 128, 128], 'Crisp square sidebar icon without stretching')
+      assert.equal(brandIcon.background, 'none', 'No obsolete purple brand tile behind the new icon')
+      if (process.env.PANEPILOT_ICON_SCREENSHOT) {
+        const screenshot = resolve(process.env.PANEPILOT_ICON_SCREENSHOT)
+        await mkdir(dirname(screenshot), { recursive: true })
+        await writeFile(screenshot, (await window.webContents.capturePage({ x: 0, y: 0, width: 340, height: 200 })).toPNG())
+      }
       await clickText('.session-row .sidebar-row-main', 'Smoke shell')
       await waitFor('document.querySelector(".xterm-rows")?.textContent.includes("PACKAGED_XTERM_OK")', 'xterm rendered synthetic ANSI output')
       await clickText('.workspace-tabs button', 'Files')
@@ -118,7 +132,7 @@ if (!process.versions.electron) {
       assert.deepEqual(logs.filter((entry) => entry.level === 'error'), [], 'renderer console errors')
       const report = { capturedAt: new Date().toISOString(), rendererIndex: packagePath(index), electron: process.versions.electron,
         method: 'Loads actual built renderer assets in sandboxed Electron with a disposable profile and explicit synthetic projectConsole preload. No application main process, actual user data, provider archives, SSH, or network. Checks UI mounting, xterm synthetic ANSI output, Files language workers and PDF.js parsing/rendering; no timing benchmark.',
-        passed: true, workers: workers.map((worker) => ({ ...worker, url: packagePath(worker.url) })), pdfCanvas: pixels, logs, failedRequests, blockedRequests, errors,
+        passed: true, brandIcon: { ...brandIcon, source: packagePath(brandIcon.source) }, workers: workers.map((worker) => ({ ...worker, url: packagePath(worker.url) })), pdfCanvas: pixels, logs, failedRequests, blockedRequests, errors,
         limits: ['Synthetic IPC fixtures do not validate production IPC/main-process behavior.', 'Uses installed Electron runtime with packaged renderer assets, not production application launch.'] }
       await mkdir(dirname(output), { recursive: true })
       await writeFile(output, JSON.stringify(report, null, 2) + '\n')

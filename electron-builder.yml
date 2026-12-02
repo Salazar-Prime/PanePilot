@@ -25,6 +25,8 @@ extraFiles:
   - from: node_modules/electron-sparkle-updater/native/vendor/Sparkle.framework
     to: Frameworks/Sparkle.framework
 extraResources:
+  - from: build/icon.png
+    to: icon.png
   - from: build/sparkle-config.json
     to: panepilot-updates.json
   - from: node_modules/electron-sparkle-updater/native/vendor/LICENSE
@@ -47,7 +49,7 @@ extraResources:
 
 mac:
   category: public.app-category.developer-tools
-  icon: icon.svg
+  icon: icon.icns
   identity: "-"
   hardenedRuntime: false
   minimumSystemVersion: "12.0"

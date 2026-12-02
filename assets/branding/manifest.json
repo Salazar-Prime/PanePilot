@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "defaultVariant": "hybrid",
+  "canvas": [
+    1024,
+    1024
+  ],
+  "geometry": {
+    "bandWidths": {
+      "stem": 80,
+      "top": 80,
+      "right": 80,
+      "bottom": 80
+    },
+    "outerBowlRadius": 136,
+    "innerBowlRadius": 56
+  },
+  "transparentOuterPadding": true,
+  "smallSizeDetailLimit": 128,
+  "generatorSha256": "4ddbd81d1cbbc1413a6bde8f0a9ea31f5f8800320603d92f563c749fa232734a",
+  "files": {
+    "assets/branding/panepilot-mark.svg": {
+      "sha256": "419d8108bc7583b94dc6e53b853ef9d7172a078ceff374ace30ccfbcb141b5a8"
+    },
+    "assets/branding/panepilot-glass.svg": {
+      "sha256": "694c1eb69e68d02980a052da7fa2d1db5b7a7abf07660bcf2c719cc2cc226286"
+    },
+    "assets/branding/panepilot-glass.png": {
+      "sha256": "ca04ac1e63f72abd814e1006a8e3dcf265765f7e04c943552f2fac84f1218236",
+      "pixels": [
+        1024,
+        1024
+      ]
+    },
+    "assets/branding/panepilot-hybrid.svg": {
+      "sha256": "cb8c437596306f8f4e2df1450d80ab1cde0b7fddc3a6d2584e5bffd4171a5b33"
+    },
+    "assets/branding/panepilot-hybrid.png": {
+      "sha256": "bc544552ee76168f313f9b25d0fbd2c0401e335a5277a5d419475ebcac61611e",
+      "pixels": [
+        1024,
+        1024
+      ]
+    },
+    "assets/branding/panepilot-blueprint.svg": {
+      "sha256": "6efa6338c249ce1e92bf0f45be23602826ba76169ee20e2d31136562c5df1cf4"
+    },
+    "assets/branding/panepilot-blueprint.png": {
+      "sha256": "86174741c2dc5d38efc7a9d35f41358e41fec7efd3cd776f183f4b9010a0ab57",
+      "pixels": [
+        1024,
+        1024
+      ]
+    },
+    "build/icon.svg": {
+      "sha256": "cb8c437596306f8f4e2df1450d80ab1cde0b7fddc3a6d2584e5bffd4171a5b33"
+    },
+    "build/icon.png": {
+      "sha256": "bc544552ee76168f313f9b25d0fbd2c0401e335a5277a5d419475ebcac61611e",
+      "pixels": [
+        1024,
+        1024
+      ]
+    },
+    "build/icon-ui.png": {
+      "sha256": "f8d106d9398d07a8a7c249bf77d7fa60430e3dc82abd650bdf78be8032bc7310",
+      "pixels": [
+        128,
+        128
+      ]
+    },
+    "docs/app/favicon.svg": {
+      "sha256": "535ba81ba0703fc20346786a07cf07535abbfcfec5697ea79e1e8cdad7c07aa5"
+    },
+    "build/icon.iconset/icon_16x16.png": {
+      "sha256": "cbacc26586ec36c08350c1ca1a1e8d3d377f113e42b0c51ebac6d2318e328306",
+      "pixels": [
+        16,
+        16
+      ]
+    },
+    "build/icon.iconset/icon_16x16@2x.png": {
+      "sha256": "e1e576e9206b6133397707a3fc6f5456d441c09c6c624f46da606349f3f20ef0",
+      "pixels": [
+        32,
+        32
+      ]
+    },
+    "build/icon.iconset/icon_32x32.png": {
+      "sha256": "1906fec6bfc65db8ea4025828ddfd6d3f5101108d7f06bf90c140ec5039bd50f",
+      "pixels": [
+        32,
+        32
+      ]
+    },
+    "build/icon.iconset/icon_32x32@2x.png": {
+      "sha256": "4cbe75df2310a409060806101480f99b89f4993fada786a08c0c8954f3187042",
+      "pixels": [
+        64,
+        64
+      ]
+    },
+    "build/icon.iconset/icon_128x128.png": {
+      "sha256": "4e25f021289b9c76e0f9d9407542a34cbb9628660d618039eedf7823a4e625a7",
+      "pixels": [
+        128,
+        128
+      ]
+    },
+    "build/icon.iconset/icon_128x128@2x.png": {
+      "sha256": "64dc40b99bc9fb32aeb8897fcb0a6d1ee3725686b551cb086517be886d754b82",
+      "pixels": [
+        256,
+        256
+      ]
+    },
+    "build/icon.iconset/icon_256x256.png": {
+      "sha256": "48f986b8beb38ebb758cef18c1dce166a4ae4d006785678676d99e8f2bb316de",
+      "pixels": [
+        256,
+        256
+      ]
+    },
+    "build/icon.iconset/icon_256x256@2x.png": {
+      "sha256": "540303688fff69a2db93adbe2a84979671e7001aab68bb8bc00da5219dd4e823",
+      "pixels": [
+        512,
+        512
+      ]
+    },
+    "build/icon.iconset/icon_512x512.png": {
+      "sha256": "540303688fff69a2db93adbe2a84979671e7001aab68bb8bc00da5219dd4e823",
+      "pixels": [
+        512,
+        512
+      ]
+    },
+    "build/icon.iconset/icon_512x512@2x.png": {
+      "sha256": "bc544552ee76168f313f9b25d0fbd2c0401e335a5277a5d419475ebcac61611e",
+      "pixels": [
+        1024,
+        1024
+      ]
+    },
+    "build/icon.icns": {
+      "sha256": "637e1caced7e9dca49ca27848fddce6d1e65e7db63ab05e1bc7ae7fce259ece4"
+    }
+  }
+}

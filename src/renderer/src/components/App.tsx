@@ -9,6 +9,7 @@ import {
   useState,
   useTransition
 } from 'react'
+import appIcon from '../../../../build/icon-ui.png'
 import {
   Archive,
   ArchiveRestore,
@@ -2434,7 +2435,7 @@ export function App() {
     return (
       <div className="loading-screen">
         <div className="brand-mark">
-          <TerminalSquare size={23} />
+          <img src={appIcon} width={32} height={32} alt="" draggable={false} />
         </div>
         <span>Opening PanePilot…</span>
       </div>
@@ -2699,7 +2700,7 @@ export function App() {
         ref={(element) => { if (element) element.inert = !sidebarOpen }}>
         <div className="sidebar-brand">
           <div className="brand-mark">
-            <TerminalSquare size={19} />
+            <img src={appIcon} width={32} height={32} alt="" draggable={false} />
           </div>
           <div className="sidebar-brand-copy">
             <strong>PanePilot</strong>

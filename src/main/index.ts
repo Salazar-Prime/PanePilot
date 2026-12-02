@@ -111,6 +111,9 @@ const appUpdates = new AppUpdateService({
 // Keep the existing application-data identity when the packaged product name is PanePilot.
 app.setName('PanePilot')
 app.setPath('userData', join(app.getPath('appData'), 'project-console'))
+const appIconPath = app.isPackaged
+  ? join(process.resourcesPath, 'icon.png')
+  : join(__dirname, '../../build/icon.png')
 const ownsSingleInstanceLock = app.requestSingleInstanceLock()
 
 async function openExternalWebUrl(rawUrl: string): Promise<void> {
@@ -126,6 +129,7 @@ function createWindow(): void {
     minWidth: 980,
     minHeight: 650,
     title: 'PanePilot',
+    icon: appIconPath,
     backgroundColor: '#090b10',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 17, y: 17 },
@@ -911,6 +915,9 @@ if (!ownsSingleInstanceLock) {
   app
     .whenReady()
     .then(async () => {
+      if (process.platform === 'darwin' && !app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
+        app.dock?.setIcon(appIconPath)
+      }
       protocol.handle(HTML_PREVIEW_SCHEME, (request) => interactiveHtml.handle(request))
       store = new Store(app.getPath('userData'))
       terminalDrops = new TerminalDropService(store, (progress) => {

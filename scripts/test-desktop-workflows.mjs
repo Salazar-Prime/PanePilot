@@ -157,6 +157,8 @@ async function runFixture() {
     // Power saving UI uses the real bridge and isolated database. Toggle it
     // back off before any fixture sessions exist; never prune user backends.
     await waitFor('!!document.querySelector(".power-saving-toggle")', 'Power saving footer control')
+    await waitFor('document.querySelector(".sidebar-brand .brand-mark img")?.naturalWidth === 128', 'generated PanePilot icon loaded through the real renderer')
+    steps.push('PanePilot sidebar uses the generated 128 px icon through the production renderer asset path.')
     assert.deepEqual((await api('powerSaving.get()')).settings, { enabled: false, idleMinutes: 30, keepAtLeast: 3 })
     assert.equal(await evaluate('document.querySelector(".status-right").lastElementChild.classList.contains("power-saving-toggle")'), true)
     assert.ok(await evaluate('window.innerWidth - document.querySelector(".power-saving-toggle").getBoundingClientRect().right < 12'), 'Power button stays at the far right even without a YOLO pill.')
