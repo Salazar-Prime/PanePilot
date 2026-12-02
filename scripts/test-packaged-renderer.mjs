@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -90,12 +90,16 @@ if (!process.versions.electron) {
       const brandIcon = await evaluate(`(() => {
         const image=document.querySelector('.sidebar-brand .brand-mark img');
         const rect=image.getBoundingClientRect();
-        return {source:image.currentSrc,width:rect.width,height:rect.height,naturalWidth:image.naturalWidth,naturalHeight:image.naturalHeight,background:getComputedStyle(image.parentElement).backgroundImage};
+        const style=getComputedStyle(image);
+        return {source:image.currentSrc,width:rect.width,height:rect.height,naturalWidth:image.naturalWidth,naturalHeight:image.naturalHeight,background:getComputedStyle(image.parentElement).backgroundImage,filter:style.filter,opacity:style.opacity,blend:style.mixBlendMode};
       })()`)
       assert.ok(brandIcon.source.includes('/app.asar/out/renderer/assets/icon-ui-'), 'Sidebar icon loads from the packaged archive')
+      assert.ok((await readFile(fileURLToPath(brandIcon.source))).equals(await readFile(join(root, 'build/icon-ui.png'))), 'Packaged sidebar uses the exact approved artwork export')
       assert.deepEqual([brandIcon.width, brandIcon.height, brandIcon.naturalWidth, brandIcon.naturalHeight], [32, 32, 128, 128], 'Crisp square sidebar icon without stretching')
       assert.equal(brandIcon.background, 'none', 'No obsolete purple brand tile behind the new icon')
+      assert.deepEqual([brandIcon.filter, brandIcon.opacity, brandIcon.blend], ['none', '1', 'normal'], 'No UI filtering, opacity, or blending changes the original shading')
       if (process.env.PANEPILOT_ICON_SCREENSHOT) {
+        await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
         const screenshot = resolve(process.env.PANEPILOT_ICON_SCREENSHOT)
         await mkdir(dirname(screenshot), { recursive: true })
         await writeFile(screenshot, (await window.webContents.capturePage({ x: 0, y: 0, width: 340, height: 200 })).toPNG())

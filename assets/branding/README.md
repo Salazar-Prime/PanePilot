@@ -1,34 +1,29 @@
-# PanePilot Command P
+# PanePilot original icon
 
-The selected application icon is **hybrid**: mint glass on the left and forest-green
-construction lines on the right. The complete family is retained here:
+`panepilot-hybrid.png` is the owner-selected original 1254 × 1254 PNG, preserved
+byte-for-byte. Its SHA-256 is
+`2e2575b43c4047544e86a709a01c6d78396928d3c9d80592596026cbd1a47041`.
 
-- `panepilot-glass.svg` / `.png`: clean glass presentation.
-- `panepilot-hybrid.svg` / `.png`: selected half-glass, half-blueprint icon.
-- `panepilot-blueprint.svg` / `.png`: full construction-line presentation.
-- `panepilot-mark.svg`: outlined, unlit foreground for further vector editing or Icon Composer.
+This original is the only shipping artwork. Its shape, P proportions, glass
+shading, glow, blueprint lines, and dark backdrop are not reconstructed or edited.
+The source is opaque: its glass appearance is baked-in lighting, not alpha
+transparency. Keeping the exact original includes keeping that backdrop.
 
-Every variant shares measured 1024-unit geometry. The stem and the top, right, and
-bottom bowl bands are 80 units wide. Concentric bowl corners use radii 136 and 56.
-The rounded branch junction and stem cap retain the same contour in every variant.
+`panepilot-hybrid.svg` embeds the unchanged original raster; it is not a vector
+redraw. Earlier full-glass and full-blueprint SVG/PNG explorations and the measured
+foreground SVG remain here for reference only. They do not match the original
+exactly and are not used by the app.
 
-Run `npm run icons:generate` on macOS to regenerate the family from
-`scripts/generate-app-icons.mjs`; no image-generation service is needed. Run
-`npm run icons:check` to verify source/export hashes, dimensions, geometry, and the
-ten native macOS representations. The generator renders only synthetic SVG artwork
-in a hidden, temporary Electron profile and never launches PanePilot or its backends.
+Run `npm run icons:generate` on macOS to export the original at the required sizes.
+The exporter only uniformly resizes the complete image: no cropping, added mask,
+color adjustment, filters, new geometry, or small-size redraws. It uses a hidden,
+disposable Electron renderer and never launches PanePilot or its backends.
+`npm run icons:check` checks the approved original hash, every export hash and
+dimension, and all ten native macOS 16–512 point 1×/2× representations.
 
-`build/icon.icns` is the explicit macOS bundle icon. `build/icon.png` is its 1024 px
-RGBA export, and `build/icon-ui.png` is a 128 px export with detail designed for a
-32-point UI control. The iconset includes all standard 16–512 point 1x/2x images.
-Fine construction grids are omitted below 128 points; the P and amber cursor remain.
-The canvas outside the squircle is transparent, without a black rectangular matte.
+`build/icon.icns` is the macOS bundle icon, `build/icon.png` is the 1024 px native
+window/Dock fallback, and `build/icon-ui.png` is the 128 px sidebar/loading asset.
+The SVG favicon wrappers embed the same resized image, without recoloring it.
 
-The UI, loading view, native package, and favicon use generated assets from this
-family. The glass shading is a flattened presentation for Electron's classic ICNS
-distribution. The unlit foreground remains available for a future layered Icon
-Composer asset; blueprint diagrams are design artwork, not Apple certification.
-
-Build and install a new app bundle to update an existing installed icon. Replacing
-resources inside an already signed installed app breaks its resource seal; do not
-patch a running bundle or clear global Finder/Dock caches as part of icon generation.
+Build and install a new app bundle to update an installed icon. Do not patch a
+signed running app or clear global Finder/Dock caches as part of icon generation.
