@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.20.1 — 2026-12-03
+
+This release adds PDF previews to the Files workspace.
+
+- Open PDFs up to 32 MB directly from local or SSH projects, including paths
+  followed from a terminal.
+- Read continuously with page navigation and zoom, reload an updated file, and
+  print the exact displayed snapshot through the native macOS print dialog.
+- Each PDF retains its reading position during the current app window session.
+  A failed reload keeps the last good document visible; Files and LaTeX previews
+  maintain independent snapshots.
+
+The v0.20.1 desktop build supports Apple silicon Macs on macOS 12 or newer. It is
+ad-hoc signed and not Apple-notarized. Signed Sparkle updates are available to
+PanePilot v0.16.0 and newer; installation and restart always require user action.
+
 ## 0.20.0 — 2026-12-02
 
 This release introduces PanePilot's new glass app icon.
