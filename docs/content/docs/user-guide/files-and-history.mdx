@@ -18,7 +18,8 @@ File access is constrained to the project's canonical folder:
 - The UI can create empty files/folders and rename existing entries without
   overwriting. It does not delete project files.
 
-Previews read at most 1 MB. A larger file is marked truncated and cannot be edited.
+Text previews read at most 1 MB. A larger text file is marked truncated and cannot be edited.
+Supported image previews can be up to 5 MB.
 Files containing a null byte are treated as binary and are not rendered as text.
 Explicitly choose **Edit** before changing a file, then **Save** to write it. Markdown
 opens in a sanitized GitHub-style Preview and can switch to Source; Preview renders
@@ -52,6 +53,26 @@ PanePilot renderer lifetime.
 
 Remote file operations require Python 3 and batch-mode SSH. Their script and input are
 sent separately from terminal sessions.
+
+### PDF previews
+
+Select a `.pdf` file in Files, or follow its project-contained path from a terminal,
+to read it inside PanePilot. Local and SSH projects support PDFs up to 32 MB.
+The compact toolbar provides previous/next page, a page-number field, zoom,
+**Reload PDF**, and **Print**. Pages scroll continuously and render near the viewport.
+Printing on macOS sends the complete displayed PDF to the system print dialog.
+
+PDFs use the same temporary tabs as other files: click the tab or double-click the
+file to keep it open. Each PDF remembers its page and zoom during the current app
+window session. Returning to it shows the same snapshot; **Reload PDF** explicitly
+reads an updated copy from the project machine while keeping your reading position.
+Files never compiles LaTeX or changes the separate LaTeX PDF Preview.
+
+The viewer is read-only. Use **Download** to open oversized or unsupported
+documents externally. Snapshot bytes stay in memory or permission-restricted local
+temporary files, which are removed when the window/app closes normally; abrupt
+termination can leave temporary files for OS cleanup. Opening an SSH PDF transfers
+it from that host to this client, not to an external preview service.
 
 ## LLM Chats
 

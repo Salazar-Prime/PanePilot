@@ -18,6 +18,7 @@ import {
 } from 'node:fs'
 import { dirname, extname, relative, resolve, sep } from 'node:path'
 import type { FileEntry, FileOpenResult, FilePreview } from '../shared/types'
+import { isPdfPath } from '../shared/pdf'
 
 const TEXT_PREVIEW_LIMIT = 1024 * 1024
 const IMAGE_PREVIEW_LIMIT = 5 * 1024 * 1024
@@ -174,6 +175,7 @@ export function previewLocalFile(root: string, requested: string): FilePreview {
   const filePath = boundedPath(root, requested)
   const stat = statSync(filePath)
   if (!stat.isFile()) throw new Error('The requested path is not a file.')
+  if (isPdfPath(filePath)) return { path: requested, content: '', binary: true, truncated: false, imageMimeType: null, imageDataUrl: null }
   const imageMimeType = IMAGE_MIME_TYPES[extname(filePath).toLocaleLowerCase()] ?? null
   const previewLimit = imageMimeType ? IMAGE_PREVIEW_LIMIT : TEXT_PREVIEW_LIMIT
   const buffer = Buffer.allocUnsafe(Math.min(stat.size, previewLimit))
@@ -210,6 +212,7 @@ export async function previewLocalFileAsync(root: string, requested: string): Pr
   try {
     const stat = await descriptor.stat()
     if (!stat.isFile()) throw new Error('The requested path is not a file.')
+    if (isPdfPath(filePath)) return { path: requested, content: '', binary: true, truncated: false, imageMimeType: null, imageDataUrl: null }
     const imageMimeType = IMAGE_MIME_TYPES[extname(filePath).toLowerCase()] ?? null
     const limit = imageMimeType ? IMAGE_PREVIEW_LIMIT : TEXT_PREVIEW_LIMIT
     const buffer = Buffer.allocUnsafe(Math.min(stat.size, limit))

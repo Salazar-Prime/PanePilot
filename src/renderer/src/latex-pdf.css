@@ -393,3 +393,46 @@
     animation: none;
   }
 }
+
+/* Files already owns the path and file actions; keep the reader controls quiet. */
+.file-pdf-preview {
+  --latex-ink: #a6b1ff;
+  --latex-mint: #73cdb0;
+}
+
+.file-pdf-preview .latex-pdf-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 38px;
+  gap: 6px 12px;
+  padding: 5px 12px;
+  box-shadow: none;
+}
+
+.file-pdf-preview .latex-pdf-document-meta {
+  flex: 1 1 160px;
+}
+
+.file-pdf-preview .latex-pdf-document-meta small {
+  font-size: 10px;
+  color: #929aa7;
+}
+
+.file-pdf-preview .latex-pdf-page-controls,
+.file-pdf-preview .latex-pdf-zoom-controls {
+  flex: 0 0 auto;
+}
+
+.file-pdf-preview .latex-pdf-page-controls input,
+.file-pdf-preview .latex-pdf-page-controls small,
+.file-pdf-preview .latex-pdf-zoom-controls > span {
+  font-size: 10px;
+}
+
+.file-pdf-preview .latex-pdf-print-button {
+  padding: 0 7px;
+}
+
+.file-pdf-preview .latex-pdf-pasteboard {
+  padding: 28px 34px;
+}

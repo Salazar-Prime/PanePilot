@@ -244,16 +244,19 @@ export interface LatexWorkspace {
   contextAvailable: boolean
 }
 
-export interface LatexPdfDocument {
+export interface PdfDocument {
   path: string
   size: number
   modifiedAt: string
   dataBase64: string
 }
 
-export interface LatexPdfSnapshot extends LatexPdfDocument {
+export interface PdfSnapshot extends PdfDocument {
   snapshotId: string
 }
+
+export type LatexPdfDocument = PdfDocument
+export type LatexPdfSnapshot = PdfSnapshot
 
 export interface PrintLatexPdfInput {
   path: string
@@ -680,6 +683,10 @@ export interface ProjectConsoleApi {
     ): Promise<string>
     rename(projectId: string, relativePath: string, name: string): Promise<string>
     preview(projectId: string, relativePath: string): Promise<FilePreview>
+    getPdfSnapshot(projectId: string, relativePath: string, refresh?: boolean): Promise<PdfSnapshot>
+    acceptPdfSnapshot(snapshotId: string): Promise<void>
+    releasePdfSnapshot(snapshotId: string): Promise<void>
+    printPdfSnapshot(snapshotId: string): Promise<void>
     openInteractiveHtml(input: OpenInteractiveHtmlInput): Promise<InteractiveHtmlPreview>
     closeInteractiveHtml(id: string): Promise<void>
     open(projectId: string, relativePath: string): Promise<FileOpenResult>

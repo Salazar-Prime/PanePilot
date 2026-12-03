@@ -74,7 +74,7 @@ describe('LaTeX auto compile', () => {
         'renderer',
         'src',
         'components',
-        'LatexPdfPreview.tsx'
+        'PdfPreview.tsx'
       ),
       'utf8'
     )

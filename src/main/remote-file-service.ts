@@ -108,15 +108,16 @@ image_mimes = {
     ".webp": "image/webp",
 }
 image_mime = image_mimes.get(os.path.splitext(target)[1].lower())
+is_pdf = os.path.splitext(target)[1].lower() == ".pdf"
 preview_limit = 5 * 1024 * 1024 if image_mime else 1024 * 1024
 with open(target, "rb") as handle:
-    content = handle.read(preview_limit)
+    content = b"" if is_pdf else handle.read(preview_limit)
 image_data = base64.b64encode(content).decode("ascii") if image_mime and size <= preview_limit else None
-binary = image_mime is not None or b"\0" in content
+binary = is_pdf or image_mime is not None or b"\0" in content
 print(json.dumps({
     "path": payload["relativePath"],
     "content": "" if binary else base64.b64encode(content).decode("ascii"),
-    "truncated": size > preview_limit,
+    "truncated": not is_pdf and size > preview_limit,
     "binary": binary,
     "imageMimeType": image_mime,
     "imageDataUrl": None if image_data is None else "data:" + image_mime + ";base64," + image_data,
@@ -124,22 +125,28 @@ print(json.dumps({
 `
 
 const READ_BINARY_FILE_SCRIPT = String.raw`
-import base64, datetime, json, os, sys
+import base64, datetime, json, os, stat, sys
 payload = json.load(sys.stdin)
 root = os.path.realpath(os.path.expanduser(payload["root"]))
 target = os.path.realpath(os.path.join(root, payload["relativePath"]))
 if os.path.commonpath([root, target]) != root:
     raise RuntimeError("The requested path is outside the project folder.")
-if not os.path.isfile(target):
-    raise RuntimeError("The requested file has not been built yet.")
-size = os.path.getsize(target)
 max_bytes = int(payload["maxBytes"])
-if size > max_bytes:
-    raise RuntimeError("The requested file is too large to preview in PanePilot.")
-with open(target, "rb") as handle:
-    content = handle.read()
+descriptor = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+before = os.fstat(descriptor)
+if not stat.S_ISREG(before.st_mode):
+    os.close(descriptor)
+    raise RuntimeError("The requested file is not a regular file.")
+with os.fdopen(descriptor, "rb") as handle:
+    size = before.st_size
+    if size > max_bytes:
+        raise RuntimeError("The requested file is too large to preview in PanePilot (limit: %d MB)." % (max_bytes // (1024 * 1024)))
+    content = handle.read(size + 1)
+    after = os.fstat(handle.fileno())
+    if len(content) != size or after.st_size != size or after.st_mtime_ns != before.st_mtime_ns:
+        raise RuntimeError("The file changed while it was being read. Reload to try again.")
 modified = datetime.datetime.fromtimestamp(
-    os.path.getmtime(target), datetime.timezone.utc
+    before.st_mtime, datetime.timezone.utc
 ).isoformat().replace("+00:00", "Z")
 print(json.dumps({
     "dataBase64": base64.b64encode(content).decode("ascii"),
@@ -204,11 +211,12 @@ elif os.path.isfile(target):
         ".webp": "image/webp",
     }
     image_mime = image_mimes.get(os.path.splitext(target)[1].lower())
+    is_pdf = os.path.splitext(target)[1].lower() == ".pdf"
     preview_limit = 5 * 1024 * 1024 if image_mime else 1024 * 1024
     with open(target, "rb") as handle:
-        content = handle.read(preview_limit)
+        content = b"" if is_pdf else handle.read(preview_limit)
     image_data = base64.b64encode(content).decode("ascii") if image_mime and size <= preview_limit else None
-    binary = image_mime is not None or b"\0" in content
+    binary = is_pdf or image_mime is not None or b"\0" in content
     path = relative(target)
     directory = os.path.dirname(target)
     print(json.dumps({
@@ -219,7 +227,7 @@ elif os.path.isfile(target):
         "preview": {
             "path": path,
             "content": "" if binary else base64.b64encode(content).decode("ascii"),
-            "truncated": size > preview_limit,
+            "truncated": not is_pdf and size > preview_limit,
             "binary": binary,
             "imageMimeType": image_mime,
             "imageDataUrl": None if image_data is None else "data:" + image_mime + ";base64," + image_data,

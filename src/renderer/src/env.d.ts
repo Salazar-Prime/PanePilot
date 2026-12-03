@@ -4,7 +4,7 @@ import type { ProjectConsoleApi } from '../../shared/types'
 
 declare global {
   interface Window {
-    projectConsole: ProjectConsoleApi // Includes power saving and local Electron/tmux/agent memory, Markdown history, guarded LaTeX IO, and updates.
+    projectConsole: ProjectConsoleApi // Includes owner-scoped local/SSH PDF previews, guarded LaTeX IO, and updates.
   }
 }
 

@@ -17,6 +17,8 @@ if (!process.versions.electron) {
       bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic',
       alias: { '@shared': join(root, 'src/shared') }, outfile: join(temp, 'fixture.js'),
       plugins: [{ name: 'fixture-editor', setup(build) {
+        build.onResolve({ filter: /pdf\.worker\.min\.mjs\?url$/ }, () => ({ path: 'worker', namespace: 'pdf-worker' }))
+        build.onLoad({ filter: /.*/, namespace: 'pdf-worker' }, () => ({ contents: 'export default ""', loader: 'js' }))
         build.onResolve({ filter: /\/lib\/monaco$/ }, () => ({ path: 'fixture-editor', namespace: 'fixture' }))
         build.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: editorStub(), loader: 'tsx', resolveDir: root }))
       } }]

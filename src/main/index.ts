@@ -48,6 +48,7 @@ import { LatexProjectService, latexPdfPath } from './latex-project-service'
 import { normalizeOptionalWebUrl } from './latex-paths'
 import { printLatexPdf } from './pdf-printer'
 import { PdfSnapshotStore } from './pdf-snapshot-store'
+import { readProjectPdf, validatePdfPath } from './pdf-file-service'
 import { PortForwardManager, testSshConnection } from './port-forward-manager'
 import { ProjectMetadataService } from './project-metadata-service'
 import { projectTypeServices } from './project-type-services'
@@ -505,6 +506,36 @@ function registerIpc(): void {
         expectedPdfSnapshot(path, () => latex.compile(projectId)), true
       )
     )
+  })
+  ipcMain.handle('files:get-pdf-snapshot', (event, projectId: string, path: string, refresh = false) => {
+    const ownerId = pdfSnapshotOwner(event)
+    validatePdfPath(path)
+    if (typeof projectId !== 'string' || typeof refresh !== 'boolean') throw new Error('Invalid PDF preview request.')
+    const project = store.getProjectForRuntime(projectId)
+    if (!project || project.archived) throw new Error('Project not found.')
+    const connection = store.getConnection(project.connectionId)
+    if (!connection) throw new Error('Project connection not found.')
+    // Files reload must never silently replace the separate LaTeX compiled snapshot.
+    const key = JSON.stringify(['files', projectId, connection.id, project.folder, path])
+    return pdfSnapshots.acquire(ownerId, key, () => readProjectPdf(project.folder, connection, path), refresh)
+  })
+  ipcMain.handle('files:accept-pdf-snapshot', (event, snapshotId: string) => {
+    const ownerId = pdfSnapshotOwner(event)
+    if (typeof snapshotId !== 'string') throw new Error('Choose an open PDF snapshot.')
+    return pdfSnapshots.accept(ownerId, snapshotId)
+  })
+  ipcMain.handle('files:release-pdf-snapshot', (event, snapshotId: string) => {
+    const ownerId = pdfSnapshotOwner(event)
+    if (typeof snapshotId !== 'string') throw new Error('Choose an open PDF snapshot.')
+    return pdfSnapshots.release(ownerId, snapshotId)
+  })
+  ipcMain.handle('files:print-pdf-snapshot', (event, snapshotId: string) => {
+    const ownerId = pdfSnapshotOwner(event)
+    if (typeof snapshotId !== 'string') throw new Error('Choose an open PDF snapshot.')
+    return appUpdates.protectRestartWhile(async () => {
+      const document = await pdfSnapshots.read(ownerId, snapshotId)
+      await printLatexPdf(document)
+    })
   })
   ipcMain.handle('latex:accept-pdf-snapshot', (event, snapshotId: string) => {
     const ownerId = pdfSnapshotOwner(event)

@@ -32,7 +32,10 @@ if (!process.versions.electron) {
         readPdfSnapshot:(id)=>ipcRenderer.invoke('pdf:read',id),
         acceptPdfSnapshot:(id)=>ipcRenderer.invoke('pdf:accept',id),
         releasePdfSnapshot:(id)=>ipcRenderer.invoke('pdf:release',id),
-        printPdf:(input)=>ipcRenderer.invoke('pdf:print',input),sourceRevision:async()=> 'same'},files:{showInFolder:async()=>{}}});
+        printPdf:(input)=>ipcRenderer.invoke('pdf:print',input),sourceRevision:async()=> 'same'},files:{
+        showInFolder:async()=>{},getPdfSnapshot:(id,path,refresh)=>ipcRenderer.invoke('pdf:file-open',id,path,refresh),
+        acceptPdfSnapshot:(id)=>ipcRenderer.invoke('pdf:accept',id),releasePdfSnapshot:(id)=>ipcRenderer.invoke('pdf:release',id),
+        printPdfSnapshot:(id)=>ipcRenderer.invoke('pdf:file-print',id)}});
       contextBridge.exposeInMainWorld('fixtureApi',{configure:(...args)=>ipcRenderer.invoke('fixture:configure',...args),stats:()=>ipcRenderer.invoke('fixture:stats')});`)
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE
     process.exitCode = await new Promise((done, reject) => {
@@ -64,6 +67,11 @@ if (!process.versions.electron) {
   ipcMain.handle('pdf:read', (_e, id) => snapshots.read(1, id))
   ipcMain.handle('pdf:release', (_e, id) => snapshots.release(1, id))
   ipcMain.handle('pdf:print', (_e, document) => { prints.push(JSON.parse(Buffer.from(document.dataBase64, 'base64').toString('utf8').split('\n')[0].slice(5)).marker) })
+  ipcMain.handle('pdf:file-open', (_e, id, path, refresh) => snapshots.acquire(1, `files:${id}:${path}`, async () => ({ ...load(`${id}:${path}`), path }), refresh))
+  ipcMain.handle('pdf:file-print', async (_e, id) => {
+    const document = await snapshots.read(1, id)
+    prints.push(JSON.parse(Buffer.from(document.dataBase64, 'base64').toString('utf8').split('\n')[0].slice(5)).marker)
+  })
   app.setPath('userData', join(temp, 'profile'))
   app.setPath('sessionData', join(temp, 'session'))
   if (process.platform === 'darwin') app.setActivationPolicy('prohibited')
@@ -72,7 +80,7 @@ if (!process.versions.electron) {
     const window = new BrowserWindow({ width: 1200, height: 850, show: false,
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false,
         backgroundThrottling: false, preload: join(temp, 'preload.cjs') } })
-    const evaluate = (code) => window.webContents.executeJavaScript(code)
+    const evaluate = (code) => window.webContents.executeJavaScript(code).catch((error) => { throw new Error(`${code}\n${error.message}`) })
     const waitFor = async (code) => {
       for (let index = 0; index < 250; index++) { if (await evaluate(code)) return; await delay(20) }
       throw new Error(`PDF fixture did not settle: ${code}`)
@@ -162,6 +170,32 @@ if (!process.versions.electron) {
       await evaluate(`document.querySelector('.latex-pdf-print-button').click()`)
       await waitFor(`!document.querySelector('.latex-pdf-print-button').disabled`)
       assert.equal(prints.at(-1), 'cold-original-0')
+      // The same reader supports ordinary project PDFs, without compiler controls.
+      await evaluate(`window.fixtureApi.configure('files:paper.pdf',8,'file-original')`)
+      await evaluate(`window.showFiles('files','paper.pdf')`)
+      await waitFor(`document.querySelector('.file-pdf-preview') && window.pdfStats.lastDocument==='file-original'`)
+      assert.equal(await evaluate(`!!document.querySelector('.latex-pdf-auto-compile,.latex-pdf-compile-button')`), false)
+      await evaluate(`{const r=document.querySelector('.latex-pdf-pasteboard');const p=document.querySelector('[data-pdf-page="4"]');r.scrollTop+=p.getBoundingClientRect().top-r.getBoundingClientRect().top+80;r.dispatchEvent(new Event('scroll'));}`)
+      await waitFor(`Number(document.querySelector('input[type=number]').value)===4`)
+      const fileView = await evaluate('window.readView()')
+      await evaluate(`window.fixtureApi.configure('files:other.pdf',1,'other-file');window.showFiles('files','other.pdf')`)
+      await waitFor(`window.pdfStats.lastDocument==='other-file' && Number(document.querySelector('input[type=number]').value)===1`)
+      await evaluate(`window.fixtureApi.configure('files:paper.pdf',8,'changed-on-host');window.showFiles('files','paper.pdf')`)
+      await waitFor(`window.pdfStats.lastDocument==='file-original' && Number(document.querySelector('input[type=number]').value)===4`)
+      assert.ok(Math.abs((await evaluate('window.readView()')).offset - fileView.offset) < 2)
+      await evaluate(`document.querySelector('[aria-label="Reload PDF"]').click()`)
+      await waitFor(`window.pdfStats.lastDocument==='changed-on-host' && !document.querySelector('[aria-label="Reload PDF"]').disabled`)
+      assert.equal((await evaluate('window.readView()')).page, 4)
+      await evaluate(`document.querySelector('.latex-pdf-print-button').click()`)
+      await waitFor(`!document.querySelector('.latex-pdf-print-button').disabled`)
+      assert.equal(prints.at(-1), 'changed-on-host')
+      await evaluate(`window.fixtureApi.configure('files:paper.pdf',8,'bad-pdf');document.querySelector('[aria-label="Reload PDF"]').click()`)
+      await waitFor(`document.querySelector('.latex-pdf-inline-error')?.textContent.includes('Malformed fixture PDF')`)
+      assert.equal(await evaluate('document.querySelectorAll("[data-pdf-page]").length'), 8)
+      await evaluate(`window.showFiles('files','missing.pdf')`)
+      await waitFor(`document.querySelector('.latex-pdf-missing')?.textContent.includes('Could not preview this PDF')`)
+      await evaluate(`window.fixtureApi.configure('files:missing.pdf',1,'recovered');document.querySelector('.latex-pdf-missing-actions button').click()`)
+      await waitFor(`window.pdfStats.lastDocument==='recovered' && !!document.querySelector('.file-pdf-preview')`)
       await evaluate(`window.showPanes([])`)
       await waitFor(`!document.querySelector('.latex-pdf-preview')`)
       await delay(50)
@@ -186,10 +220,11 @@ function pdfStub() {
       destroy:async()=>{stats.documentsDestroyed++}})}}`
 }
 function fixture() {
-  return `import React from 'react';import{createRoot}from'react-dom/client';import{LatexPdfPreview}from'./src/renderer/src/components/LatexPdfPreview';import{savePdfPageSize}from'./src/renderer/src/lib/pdfPageLayout';
+  return `import React from 'react';import{createRoot}from'react-dom/client';import{LatexPdfPreview}from'./src/renderer/src/components/LatexPdfPreview';import{PdfPreview}from'./src/renderer/src/components/PdfPreview';import{savePdfPageSize}from'./src/renderer/src/lib/pdfPageLayout';
     const root=createRoot(document.getElementById('root'));window.pdfStats={documentsCreated:0,documentsDestroyed:0,getPageCalls:0,geometryReads:0,failedTasksDestroyed:0,lastDocument:''};
     const rect=Element.prototype.getBoundingClientRect;Element.prototype.getBoundingClientRect=function(){if(this.hasAttribute('data-pdf-page'))window.pdfStats.geometryReads++;return rect.call(this)};
     window.evictGeometry=()=>{for(let n=0;n<4097;n++)savePdfPageSize('evict',n,{width:612,height:792})};
+    window.showFiles=(id,path)=>root.render(<PdfPreview key={id+':'+path} projectId={id} path={path} kind='file' local/>);
     window.readView=()=>{const root=document.querySelector('.latex-pdf-pasteboard');const page=Number(document.querySelector('input[type=number]').value);const element=root.querySelector('[data-pdf-page=\"'+page+'\"]');return {page,scrollTop:root.scrollTop,offset:root.getBoundingClientRect().top-element.getBoundingClientRect().top}};
     window.showPanes=(panes)=>root.render(<>{panes.map(p=><div className='pane' key={p.key} data-pane={p.key}><LatexPdfPreview projectId={p.project} mainFile='main.tex' local/></div>)}</>);`
 }

@@ -3,9 +3,10 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { LatexPdfDocument, LatexPdfSnapshot } from '../shared/types'
+import { PDF_PREVIEW_LIMIT } from '../shared/pdf'
 
 export const PDF_SNAPSHOT_HOT_BYTES = 16 * 1024 * 1024
-const MAX_PDF_BYTES = 32 * 1024 * 1024
+const MAX_PDF_BYTES = PDF_PREVIEW_LIMIT
 
 type Snapshot = {
   id: string

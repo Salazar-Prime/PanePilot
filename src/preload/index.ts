@@ -214,6 +214,11 @@ const api: ProjectConsoleApi = {
       ipcRenderer.invoke('files:rename', projectId, relativePath, name),
     preview: (projectId: string, relativePath: string) =>
       ipcRenderer.invoke('files:preview', projectId, relativePath),
+    getPdfSnapshot: (projectId, relativePath, refresh = false) =>
+      ipcRenderer.invoke('files:get-pdf-snapshot', projectId, relativePath, refresh),
+    acceptPdfSnapshot: (snapshotId) => ipcRenderer.invoke('files:accept-pdf-snapshot', snapshotId),
+    releasePdfSnapshot: (snapshotId) => ipcRenderer.invoke('files:release-pdf-snapshot', snapshotId),
+    printPdfSnapshot: (snapshotId) => ipcRenderer.invoke('files:print-pdf-snapshot', snapshotId),
     openInteractiveHtml: (input) => ipcRenderer.invoke('files:interactive-html:open', input),
     closeInteractiveHtml: (id) => ipcRenderer.invoke('files:interactive-html:close', id),
     open: (projectId: string, relativePath: string) =>

@@ -25,7 +25,7 @@ describe('LaTeX PDF print layout', () => {
         'renderer',
         'src',
         'components',
-        'LatexPdfPreview.tsx'
+        'PdfPreview.tsx'
       ),
       'utf8'
     )

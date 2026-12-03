@@ -42,6 +42,7 @@ if (!process.versions.electron) {
     const result = JSON.parse(await readFile(join(temp, 'result.json'), 'utf8'))
     if (process.env.PANEPILOT_MARKDOWN_SCREENSHOT) await writeFile(process.env.PANEPILOT_MARKDOWN_SCREENSHOT, await readFile(join(temp, 'markdown-viewer.png')))
     if (process.env.PANEPILOT_POWER_SAVING_SCREENSHOT) await writeFile(process.env.PANEPILOT_POWER_SAVING_SCREENSHOT, await readFile(join(temp, 'power-saving.png')))
+    if (process.env.PANEPILOT_FILES_PDF_SCREENSHOT && await access(join(temp, 'files-pdf.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_FILES_PDF_SCREENSHOT, await readFile(join(temp, 'files-pdf.png')))
     result.sourceRevision = revision
     await mkdir(dirname(output), { recursive: true })
     await writeFile(output, JSON.stringify(result, null, 2) + '\n')
@@ -92,7 +93,7 @@ async function runFixture() {
     })
     window.webContents.session.webRequest.onErrorOccurred((details) => failedRequests.push({ url: details.url.replaceAll(root, '<checkout>').replaceAll(temp, '<fixture>'), error: details.error }))
   })
-  const evaluate = (code) => window.webContents.executeJavaScript(code, true)
+  const evaluate = (code) => window.webContents.executeJavaScript(code, true).catch((error) => { throw new Error(`${code}\n${error.message}`) })
   const waitFor = async (condition, label = condition) => {
     for (let attempt = 0; attempt < 300; attempt++) {
       if (await evaluate(condition)) return
@@ -347,6 +348,28 @@ async function runFixture() {
     await waitFor('document.querySelector(".markdown-body")?.textContent.includes("WORKFLOW_MARKDOWN_OK")', 'real local Markdown preview')
     await waitFor('Array.from(document.querySelectorAll(".markdown-body img")).some(image=>image.complete && image.naturalWidth>0)', 'real local image preview IPC')
     steps.push('Files reads real fixture Markdown and its local image through production file IPC.')
+    await clickText('.file-row span', 'report.pdf')
+    await waitFor('document.querySelectorAll(".file-pdf-preview [data-pdf-page]").length===3 && document.querySelector(".file-pdf-preview canvas")?.width>100', 'Files opens actual three-page PDF with bundled PDF.js worker')
+    assert.equal(await evaluate('[...document.querySelectorAll(".preview-header button")].some(b=>b.textContent.trim()==="Edit")'), false, 'PDF bytes are never offered to Monaco for editing.')
+    assert.equal(await evaluate('!!document.querySelector(".file-pdf-preview .latex-pdf-auto-compile,.file-pdf-preview .latex-pdf-compile-button")'), false)
+    await evaluate(`document.querySelector('.file-pdf-preview [aria-label="Next page"]').click()`)
+    await waitFor('document.querySelector(".file-pdf-preview input[type=number]")?.value==="2"', 'PDF page navigation works')
+    await delay(400)
+    await evaluate(`document.querySelector('.file-pdf-preview [aria-label="Zoom in"]').click()`)
+    await waitFor('document.querySelector(".file-pdf-preview .latex-pdf-zoom-controls > span")?.textContent==="125%"', 'PDF zoom works')
+    await evaluate(`document.querySelector('[data-file-path="report.pdf"] [role=tab]').click()`)
+    await clickText('.file-row span', 'draft.txt')
+    await evaluate(`document.querySelector('[data-file-path="report.pdf"] [role=tab]').click()`)
+    await waitFor('document.querySelector(".file-pdf-preview input[type=number]")?.value==="2" && document.querySelector(".file-pdf-preview .latex-pdf-zoom-controls > span")?.textContent==="125%"', 'Returning to a PDF restores its page and zoom')
+    await writeFile(join(temp, 'projects/terminal/report.pdf'), pdf(4))
+    assert.equal(await evaluate('document.querySelectorAll(".file-pdf-preview [data-pdf-page]").length'), 3, 'External changes do not replace the displayed snapshot.')
+    await evaluate(`document.querySelector('.file-pdf-preview [aria-label="Reload PDF"]').click()`)
+    await waitFor('document.querySelectorAll(".file-pdf-preview [data-pdf-page]").length===4', 'Explicit Reload reads the updated PDF')
+    await waitFor(`document.querySelector('.file-pdf-preview [data-pdf-page="2"]')?.getAttribute('aria-busy')==='false'`, 'Reloaded PDF renders')
+    if (process.env.PANEPILOT_FILES_PDF_SCREENSHOT) await writeFile(join(temp, 'files-pdf.png'), (await window.webContents.capturePage()).toPNG())
+    await assert.rejects(api(`files.getPdfSnapshot(${JSON.stringify(terminal.id)},'../outside.pdf')`), /inside the project/)
+    await assert.rejects(api(`files.printPdfSnapshot('not-an-owned-snapshot')`), /no longer open/)
+    steps.push('Files opens and renders a multi-page PDF through actual main/preload/renderer IPC; page/zoom, temporary-to-kept tabs, view restoration, explicit reload, path guards, and exact-snapshot printing checks work without launching an external viewer.')
     await clickText('.file-row span', 'draft.txt')
     await clickText('.preview-header button', 'Edit')
     await waitFor('!!document.querySelector(".file-editor-shell .monaco-editor textarea")', 'real Files Monaco editor')
@@ -574,6 +597,7 @@ async function prepare(fixture, tmux) {
   await writeFile(join(terminalFolder, 'README.md'), '# WORKFLOW_MARKDOWN_OK\n\n![Fixture pixel](pixel.svg)\n')
   await writeFile(join(terminalFolder, 'pixel.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="red"/></svg>')
   await writeFile(join(terminalFolder, 'draft.txt'), 'Saved files source.\n')
+  await writeFile(join(terminalFolder, 'report.pdf'), pdf(3))
   const records = [
     { type: 'session_meta', payload: { id: 'workflow-synthetic-thread', cwd: terminalFolder } },
     { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Synthetic archived question.' }] } },
@@ -584,13 +608,17 @@ async function prepare(fixture, tmux) {
   await writeFile(join(latexFolder, 'main.pdf'), pdf())
 }
 
-function pdf() {
+function pdf(pages = 1) {
   const stream = '0 0 0 rg 30 30 100 100 re f\n'
-  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >> /Contents 4 0 R >>', `<< /Length ${stream.length} >>\nstream\n${stream}endstream`]
+  const kids = Array.from({ length: pages }, (_, index) => `${3 + index * 2} 0 R`).join(' ')
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`]
+  for (let index = 0; index < pages; index++) objects.push(
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << >> /Contents ${4 + index * 2} 0 R >>`,
+    `<< /Length ${stream.length} >>\nstream\n${stream}endstream`)
   let data = '%PDF-1.4\n'
   const offsets = []
   objects.forEach((object, index) => { offsets.push(Buffer.byteLength(data)); data += `${index + 1} 0 obj\n${object}\nendobj\n` })
   const xref = Buffer.byteLength(data)
-  data += `xref\n0 5\n0000000000 65535 f \n${offsets.map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  data += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
   return data
 }

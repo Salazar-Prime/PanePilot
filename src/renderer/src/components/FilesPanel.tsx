@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   ChevronRight,
   CloudUpload,
@@ -7,6 +7,7 @@ import {
   ExternalLink,
   File,
   FileCode2,
+  FileType2,
   FilePlus2,
   Folder,
   FolderOpen,
@@ -29,6 +30,7 @@ import type {
 import { addFileManagementActions } from '../lib/monacoFinderAction'
 import { isMarkdownPath } from '../lib/markdown'
 import { isHtmlPath } from '../lib/htmlPreview'
+import { isPdfPath } from '@shared/pdf'
 import { keepFileTab, openPreviewTab, protectFileTab, type OpenFileTab } from '../lib/fileTabs'
 import { FilesWorkspaceCache, restoreEvictedPreview, type CachedFileTab } from '../lib/filesWorkspaceCache'
 import { useActiveTabVisibility } from '../lib/useActiveTabVisibility'
@@ -74,6 +76,7 @@ interface FileEntryDialogRequest {
 }
 
 const filesPanelCache = new FilesWorkspaceCache<FilesPanelSnapshot>()
+const PdfPreview = lazy(() => import('./PdfPreview').then((module) => ({ default: module.PdfPreview })))
 const fileImportListeners = new Map<string, Set<() => void>>()
 
 function notifyFilesImported(projectId: string): void {
@@ -164,6 +167,7 @@ function FilesPanelInstance({
   const editing = activeFile?.editing ?? false
   const markdown = Boolean(preview && isMarkdownPath(preview.path))
   const html = Boolean(preview && isHtmlPath(preview.path))
+  const pdf = Boolean(preview && isPdfPath(preview.path))
   const renderedPreview = markdown || html
   useUpdateRestartGuard(openFiles.some((file) => file.draft !== file.preview.content)
     ? `Save unsaved files in ${project.name} before updating PanePilot.`
@@ -1008,6 +1012,8 @@ function FilesPanelInstance({
                   >
                     {file.preview.imageMimeType ? (
                       <ImageIcon size={13} />
+                    ) : isPdfPath(file.preview.path) ? (
+                      <FileType2 size={13} />
                     ) : (
                       <FileCode2 size={13} />
                     )}
@@ -1032,11 +1038,13 @@ function FilesPanelInstance({
             <div className="preview-header">
               {preview.imageMimeType ? (
                 <ImageIcon size={16} />
+              ) : pdf ? (
+                <FileType2 size={16} />
               ) : (
                 <FileCode2 size={16} />
               )}
               <span>{preview.path}</span>
-              {preview.truncated && (
+              {preview.truncated && !pdf && (
                 <small>
                   {preview.imageMimeType
                     ? 'Image exceeds 5 MB · preview disabled'
@@ -1186,7 +1194,7 @@ function FilesPanelInstance({
                   <Download size={13} />{' '}
                   {downloading ? 'Downloading…' : 'Download'}
                 </button>
-                {!preview.binary &&
+                {!pdf && !preview.binary &&
                   !preview.truncated &&
                   (editing ? (
                     <>
@@ -1228,7 +1236,12 @@ function FilesPanelInstance({
                   ))}
               </div>
             </div>
-            {activeFile?.previewEvicted ? (
+            {pdf ? (
+              <Suspense fallback={<div className="latex-pdf-state" role="status">Opening PDF…</div>}>
+                <PdfPreview key={JSON.stringify([project.id, preview.path])} projectId={project.id}
+                  path={preview.path} kind="file" local={project.connectionId === 'local'} />
+              </Suspense>
+            ) : activeFile?.previewEvicted ? (
               <div className="preview-empty" role="status">
                 {imageReloadError?.path === preview.path ? (
                   <div>
