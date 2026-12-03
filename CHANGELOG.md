@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.20.0 — 2026-12-02
+
+This release introduces PanePilot's new glass app icon.
+
+- The macOS application and installer use the glass artwork with native icon sizes
+  from 16 to 1024 pixels.
+- The sidebar, loading screen, and documentation favicon share the same artwork.
+
+The v0.20.0 desktop build supports Apple silicon Macs on macOS 12 or newer. It is
+ad-hoc signed and not Apple-notarized. Signed Sparkle updates are available to
+PanePilot v0.16.0 and newer; installation and restart always require user action.
+
 ## 0.19.0 — 2026-11-24
 
 This release improves SSH terminal creation and renaming, adds optional idle-chat
