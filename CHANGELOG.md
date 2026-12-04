@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.20.3 — 2026-12-04
+
+This release fixes LaTeX compilation for projects that use a configured PDF engine.
+
+- Auto now respects latexmk configuration instead of forcing pdfLaTeX, including
+  projects configured for LuaLaTeX or XeLaTeX.
+- Project settings adds a LaTeX compiler choice: Auto, pdfLaTeX, LuaLaTeX, or
+  XeLaTeX. The choice is saved on this PanePilot client and applies to Recompile
+  and Auto compile for local and SSH projects. Existing projects default to Auto
+  without changing manuscript files or latexmk configuration.
+
+The v0.20.3 desktop build supports Apple silicon Macs on macOS 12 or newer. It is
+ad-hoc signed and not Apple-notarized. Signed Sparkle updates are available to
+PanePilot v0.16.0 and newer; installation and restart always require user action.
+
 ## 0.20.2 — 2026-12-04
 
 This release fixes the app icon background and improves Files navigation and tabs.
