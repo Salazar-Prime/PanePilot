@@ -33,7 +33,7 @@ function chunk(type, data) {
   result.writeUInt32BE(crc32(result.subarray(4, -4)), result.length - 4)
   return result
 }
-function decodePng(bytes) {
+export function decodePng(bytes, expectedPixels = [1254, 1254], { alphaOnly = false } = {}) {
   assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
   const idat = []
   let width, height, channels
@@ -45,12 +45,14 @@ function decodePng(bytes) {
     const data = bytes.subarray(offset + 8, end - 4)
     if (type === 'IHDR') {
       width = data.readUInt32BE(0); height = data.readUInt32BE(4)
-      assert.deepEqual([width, height], [1254, 1254], 'No coordinate remapping of the masters')
+      if (expectedPixels) assert.deepEqual([width, height], expectedPixels, 'No coordinate remapping of the masters')
       assert.equal(data[8], 8); assert.ok([2, 6].includes(data[9]))
       assert.deepEqual([...data.subarray(10)], [0, 0, 0], 'Standard noninterlaced PNG')
       channels = data[9] === 2 ? 3 : 4
     } else if (type === 'IDAT') idat.push(data)
-    else if (['iCCP', 'sRGB', 'gAMA', 'cHRM', 'cICP'].includes(type)) throw new Error('Handle explicit source color metadata deliberately before matching raw samples.')
+    // Native ICNS PNGs may carry color metadata. It cannot change alpha, but
+    // raw RGB matching must continue to reject it unless explicitly handled.
+    else if (!alphaOnly && ['iCCP', 'sRGB', 'gAMA', 'cHRM', 'cICP'].includes(type)) throw new Error('Handle explicit source color metadata deliberately before matching raw samples.')
     offset = end
   }
   const stride = width * channels
@@ -79,7 +81,7 @@ function decodePng(bytes) {
   }
   return { width, height, pixels }
 }
-function encodePng({ width, height, pixels }) {
+export function encodePng({ width, height, pixels }) {
   const header = Buffer.alloc(13)
   header.writeUInt32BE(width); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 6
   const rows = Buffer.alloc(height * (width * 4 + 1))

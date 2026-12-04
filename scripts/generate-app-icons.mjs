@@ -8,12 +8,14 @@ import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { verifyGlassColorMatch } from './match-icon-glass.mjs'
+import { verifyGlassColorMatch, decodePng, encodePng } from './match-icon-glass.mjs'
+import { transparentGlassIcon, checkTransparentIcon, matteSettings } from './icon-transparency.mjs'
 
 const script = fileURLToPath(import.meta.url)
 const root = resolve(dirname(script), '..')
 const manifestPath = 'assets/branding/manifest.json'
 const sourcePath = 'assets/branding/panepilot-glass.png'
+const transparentPath = 'assets/branding/panepilot-glass-transparent.png'
 const shippingSourceSha256 = '2cedff32da639116c6de3925660358e55d04060e0429e261e18471abab7eda96'
 const referencePath = 'assets/branding/panepilot-hybrid.png'
 const originalReferenceSha256 = '2e2575b43c4047544e86a709a01c6d78396928d3c9d80592596026cbd1a47041'
@@ -43,11 +45,20 @@ async function check() {
   assert.equal(hash(await readFile(join(root, sourcePath))), shippingSourceSha256, 'Do not change the app master while resizing')
   assert.equal(hash(await readFile(join(root, referencePath))), originalReferenceSha256, 'The original half-and-half artwork must remain unchanged')
   assert.deepEqual(manifest.source.pixels, [1254, 1254])
-  assert.equal(manifest.transformation, 'uniform-resize-only')
+  assert.equal(manifest.transformation, 'exterior-alpha-mask-then-uniform-resize')
+  assert.equal(manifest.transparentOuterPadding, true)
+  assert.deepEqual(manifest.matteSettings, matteSettings)
+  const transparent = await readFile(join(root, transparentPath))
+  const masked = transparentGlassIcon(decodePng(await readFile(join(root, sourcePath))))
+  assert.ok(transparent.equals(encodePng(masked)), 'The transparent master must be the reproducible alpha-only cutout')
+  checkTransparentIcon(masked)
   for (const [path, expected] of Object.entries(manifest.files)) {
     const bytes = await readFile(join(root, path))
     assert.equal(hash(bytes), expected.sha256, `Icon asset changed: ${path}; regenerate the exports`)
-    if (expected.pixels) assert.deepEqual(pngDimensions(bytes), expected.pixels, path)
+    if (expected.pixels) {
+      assert.deepEqual(pngDimensions(bytes), expected.pixels, path)
+      if (path.startsWith('build/') || path === transparentPath) checkTransparentIcon(decodePng(bytes, expected.pixels))
+    }
   }
   const icns = await readFile(join(root, 'build/icon.icns'))
   assert.equal(icns.toString('ascii', 0, 4), 'icns')
@@ -65,9 +76,12 @@ async function check() {
     assert.ok(nativeType && chunks.has(nativeType), `Required macOS representation ${type}`)
     const bytes = chunks.get(nativeType)
     if (nativeType === 'ic04' || nativeType === 'ic05') assert.equal(bytes.toString('ascii', 0, 4), 'ARGB', nativeType)
-    else assert.deepEqual(pngDimensions(bytes), [size, size], type)
+    else {
+      assert.deepEqual(pngDimensions(bytes), [size, size], type)
+      checkTransparentIcon(decodePng(bytes, [size, size], { alphaOnly: true }))
+    }
   }
-  console.log('Full-glass app icon verified; original half-and-half preserved; separate blueprint retained; resize-only exports and all ten macOS representations match.')
+  console.log('Transparent full-glass icon verified; original artwork preserved; alpha-only cutout and all ten macOS representations match.')
 }
 
 async function generate() {
@@ -91,6 +105,11 @@ async function generate() {
     assert.equal(hash(artwork), shippingSourceSha256, 'Package the full-glass master, not a blueprint or vector redraw')
     assert.equal(hash(await readFile(join(root, referencePath))), originalReferenceSha256)
     assert.deepEqual(pngDimensions(artwork), [1254, 1254])
+    const masked = transparentGlassIcon(decodePng(artwork))
+    checkTransparentIcon(masked)
+    const transparentArtwork = encodePng(masked)
+    await save(transparentPath, transparentArtwork, [1254, 1254])
+    await save('assets/branding/panepilot-glass-transparent.svg', svgWrapper(transparentArtwork, 1254))
     for (const variant of ['glass', 'hybrid', 'blueprint']) {
       const relative = `assets/branding/panepilot-${variant}.png`
       const bytes = await readFile(join(root, relative))
@@ -99,7 +118,7 @@ async function generate() {
       files[relative] = { sha256: hash(bytes), pixels }
       await save(`assets/branding/panepilot-${variant}.svg`, svgWrapper(bytes, pixels[0], variant))
     }
-    for (const relative of ['assets/branding/panepilot-mark.svg', 'assets/branding/variant-prompts.md', 'assets/branding/color-match.json', 'assets/branding/sources/glass-completion.png', 'scripts/match-icon-glass.mjs']) {
+    for (const relative of ['assets/branding/panepilot-mark.svg', 'assets/branding/variant-prompts.md', 'assets/branding/color-match.json', 'assets/branding/sources/glass-completion.png', 'scripts/match-icon-glass.mjs', 'scripts/icon-transparency.mjs']) {
       files[relative] = { sha256: hash(await readFile(join(root, relative))) }
     }
     await app.whenReady()
@@ -107,7 +126,7 @@ async function generate() {
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
     window.webContents.session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !['data:', 'about:'].includes(new URL(details.url).protocol) }))
     await window.loadURL('data:text/html,<meta charset="utf-8">')
-    const data = 'data:image/png;base64,' + artwork.toString('base64')
+    const data = 'data:image/png;base64,' + transparentArtwork.toString('base64')
     const referenceData = 'data:image/png;base64,' + (await readFile(join(root, referencePath))).toString('base64')
     const colorProof = JSON.parse(await readFile(join(root, 'assets/branding/color-match.json'), 'utf8'))
     // Independent browser decoding also checks that the copied colors really match
@@ -140,7 +159,7 @@ async function generate() {
         const alpha=(x,y)=>rgba[(y*${size}+x)*4+3];
         return {png:canvas.toDataURL('image/png').split(',')[1],corners:[alpha(0,0),alpha(${size - 1},0),alpha(0,${size - 1}),alpha(${size - 1},${size - 1})]};
       })()`)
-      assert.deepEqual(result.corners, [255, 255, 255, 255], 'Preserve the master backdrop; do not apply a new mask')
+      assert.deepEqual(result.corners, [0, 0, 0, 0], 'The outer icon backdrop must remain transparent at every size')
       return Buffer.from(result.png, 'base64')
     }
     const main = await render(1024)
@@ -156,14 +175,35 @@ async function generate() {
     execFileSync('iconutil', ['--convert', 'icns', '--output', join(root, 'build/icon.icns'), join(root, 'build/icon.iconset')])
     files['build/icon.icns'] = { sha256: hash(await readFile(join(root, 'build/icon.icns'))) }
     await writeFile(join(root, manifestPath), JSON.stringify({
-      version: 4, defaultVariant: 'glass', canvas: [1024, 1024],
+      version: 5, defaultVariant: 'glass', canvas: [1024, 1024],
       source: { path: sourcePath, sha256: shippingSourceSha256, pixels: [1254, 1254] },
       originalReference: { path: referencePath, sha256: originalReferenceSha256, pixels: [1254, 1254] },
       colorMatchProof: 'assets/branding/color-match.json',
-      transformation: 'uniform-resize-only', transparentOuterPadding: false,
+      transformation: 'exterior-alpha-mask-then-uniform-resize', transparentOuterPadding: true, matteSettings,
       generatorSha256: hash(await readFile(script)), files
     }, null, 2) + '\n')
     await check()
+    const previewPath = process.argv.find((argument) => argument.startsWith('--preview='))?.slice('--preview='.length)
+    if (previewPath) {
+      const preview = await window.webContents.executeJavaScript(`(async () => {
+        const image=new Image();image.src=${JSON.stringify(data)};await image.decode();
+        const canvas=document.createElement('canvas');canvas.width=1536;canvas.height=552;
+        const context=canvas.getContext('2d');
+        for(let panel=0;panel<3;panel++){
+          context.fillStyle=['#ffffff','#20242b','#dddddd'][panel];context.fillRect(panel*512,0,512,552);
+          if(panel===2)for(let y=0;y<552;y+=24)for(let x=0;x<512;x+=24){
+            if((x/24+y/24)%2===0){context.fillStyle='#ffffff';context.fillRect(1024+x,y,24,24);}
+          }
+          context.drawImage(image,panel*512,0,512,512);
+          context.fillStyle=panel===1?'#ffffff':'#20242b';context.font='16px sans-serif';
+          context.fillText(['Light background','Dark background','Transparency checkerboard'][panel],panel*512+24,536);
+        }
+        return canvas.toDataURL('image/png').split(',')[1];
+      })()`)
+      const destination = resolve(root, previewPath)
+      await mkdir(dirname(destination), { recursive: true })
+      await writeFile(destination, Buffer.from(preview, 'base64'))
+    }
   } catch (error) {
     console.error(error)
     exitCode = 1
@@ -186,7 +226,7 @@ if (process.argv.includes('--check')) {
   const profile = await mkdtemp(join(tmpdir(), 'panepilot-icon-export-'))
   try {
     process.exitCode = await new Promise((done, reject) => {
-      const child = spawn(electron, [script, `--profile=${profile}`], { env, stdio: 'inherit' })
+      const child = spawn(electron, [script, `--profile=${profile}`, ...process.argv.slice(2)], { env, stdio: 'inherit' })
       const timeout = setTimeout(() => { child.kill(); reject(new Error('Icon export timed out.')) }, 60_000)
       child.once('error', (error) => { clearTimeout(timeout); reject(error) })
       child.once('exit', (code) => { clearTimeout(timeout); done(code ?? 1) })

@@ -2,8 +2,10 @@
 
 ## 0.20.2 — 2026-12-04
 
-This release makes Files navigation quicker and keeps tab titles less cluttered.
+This release fixes the app icon background and improves Files navigation and tabs.
 
+- The macOS app icon now has a transparent outer background instead of a black
+  border, while preserving the approved green glass artwork and its colors.
 - In Files, Command + 1–9 opens the corresponding visible folder, file, or search
   result in the focused pane. The parent-folder row counts when present, and a
   missing entry never switches to a background terminal.
