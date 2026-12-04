@@ -7,6 +7,7 @@ import type {
   ProjectType
 } from '../shared/types'
 import { discoverRepository } from './git'
+import { validateLatexCompiler } from '../shared/latexCompiler'
 import {
   createLocalDirectory,
   createLocalFile,
@@ -167,6 +168,7 @@ const latexProjectService: ProjectTypeService = {
   async create(store, input, connection) {
     if (input.type !== 'latex') throw new Error('Invalid LaTeX project settings.')
     validateBaseInput(input)
+    const compiler = validateLatexCompiler(input.latex.compiler)
     const mainFile = normalizeProjectRelativePath(
       input.latex.mainFile || 'main.tex',
       'Main LaTeX file',
@@ -205,7 +207,7 @@ const latexProjectService: ProjectTypeService = {
       connectionId: input.connectionId,
       folder,
       repositoryUrl: repositoryFor(explicitRepository, connection, folder),
-      latex: { mainFile, overleafUrl, contextFolder }
+      latex: { mainFile, overleafUrl, contextFolder, compiler }
     })
   }
 }

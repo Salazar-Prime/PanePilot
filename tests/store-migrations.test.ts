@@ -20,7 +20,7 @@ describe('retired feature storage migrations', () => {
     const database = new DatabaseSync(join(appDataPath, 'project-console.sqlite'))
     try {
       expect(database.prepare('PRAGMA user_version').get()).toMatchObject({
-        user_version: 25
+        user_version: 26
       })
       expect(database.prepare(`
         SELECT name FROM sqlite_master
@@ -38,6 +38,34 @@ describe('retired feature storage migrations', () => {
       store.close()
       expectCurrentSchema()
     }
+  })
+
+  it('upgrades v25 LaTeX projects to Auto and retains compiler overrides across restart', () => {
+    const original = new Store(appDataPath)
+    original.syncConnections([])
+    const project = original.createProject({ type: 'latex', name: 'Existing manuscript',
+      connectionId: 'local', folder: appDataPath, repositoryUrl: null,
+      latex: { mainFile: 'paper.tex', contextFolder: 'references', overleafUrl: null } })
+    original.close()
+    const legacy = new DatabaseSync(join(appDataPath, 'project-console.sqlite'))
+    legacy.exec('ALTER TABLE latex_projects DROP COLUMN compiler; PRAGMA user_version = 25;')
+    legacy.close()
+
+    const migrated = new Store(appDataPath)
+    try {
+      expect(migrated.getProject(project.id)?.latex).toMatchObject({
+        mainFile: 'paper.tex', contextFolder: 'references', compiler: 'auto'
+      })
+      migrated.updateLatexProject(project.id, { mainFile: 'paper.tex', contextFolder: 'references',
+        overleafUrl: null, compiler: 'lualatex' })
+      // An older caller omitting the new setting must not reset an override.
+      migrated.updateLatexProject(project.id, { mainFile: 'paper.tex', contextFolder: 'context', overleafUrl: null })
+    } finally { migrated.close() }
+    const reopened = new Store(appDataPath)
+    try {
+      expect(reopened.getLatexProject(project.id)).toMatchObject({ compiler: 'lualatex', contextFolder: 'context' })
+    } finally { reopened.close() }
+    expectCurrentSchema()
   })
 
   it('upgrades only remotely lost tabs from v22, preserving IDs, output, and explicit stops/archives', () => {

@@ -72,6 +72,24 @@ Depending on connection and repository metadata, a project menu can:
 Git status and history work for local and SSH project folders. A GitHub `origin` can
 also show Public, Private, Internal, or Unknown visibility without changing the remote.
 
+## LaTeX compiler
+
+Open the top toolbar's three-dot menu, choose **Project settings**, and set
+**LaTeX compiler**. The choice applies to both **Recompile** and **Auto compile**,
+running on the project's local or SSH machine.
+
+- **Auto** (the default) respects latexmk's system, user, and project configuration,
+  including `.latexmkrc` or `latexmkrc` in the project folder. It uses pdfLaTeX only
+  when that configuration has not selected a PDF engine.
+- **pdfLaTeX**, **LuaLaTeX**, or **XeLaTeX** explicitly overrides the configured engine
+  for this project in the current PanePilot client. The choice survives app restarts.
+
+For a document that uses `fontspec` and Times New Roman, keep **Auto** when its
+`.latexmkrc` selects LuaLaTeX, or choose **LuaLaTeX** explicitly. The engine, fonts,
+and bibliography tools must be installed on the machine hosting the project.
+latexmk runs Biber or BibTeX as required by the document and its configuration;
+choosing a compiler does not rewrite the manuscript or `.latexmkrc`.
+
 ## Archiving projects
 
 Archiving first stops every exact live terminal and capability-chat backend, including

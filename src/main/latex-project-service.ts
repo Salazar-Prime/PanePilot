@@ -15,6 +15,7 @@ import type {
   LatexChangeHighlight,
   LatexChangeSet,
   LatexComment,
+  LatexCompiler,
   LatexFileChanges,
   LatexInlineEditHistory,
   LatexPdfDocument,
@@ -27,6 +28,7 @@ import type {
   TerminalSession,
   UpdateLatexProjectInput
 } from '../shared/types'
+import { validateLatexCompiler } from '../shared/latexCompiler'
 import {
   LATEX_INLINE_OUTPUT_END,
   LATEX_INLINE_OUTPUT_START,
@@ -644,9 +646,13 @@ export function latexPdfPath(mainFile: string): string {
   return mainFile.replace(/\.tex$/i, '.pdf')
 }
 
-export function latexCompileArguments(mainFile: string): string[] {
+export function latexCompileArguments(mainFile: string, compiler: LatexCompiler = 'auto'): string[] {
+  // latexmk reads system/user/project rc files before command-line options.
+  // Supply a PDF fallback only when they did not already select a PDF engine;
+  // -pdf here would override a project's LuaLaTeX/XeLaTeX configuration.
+  const engine = validateLatexCompiler(compiler)
   return [
-    '-pdf',
+    ...(engine === 'auto' ? ['-e', '$pdf_mode ||= 1;'] : [`-${engine}`]),
     '-interaction=nonstopmode',
     '-file-line-error',
     '-halt-on-error',
@@ -990,7 +996,7 @@ export class LatexProjectService {
     try {
       if (connection.kind === 'local') {
         const source = resolve(project.folder, mainFile)
-        await execFileAsync('latexmk', latexCompileArguments(source), {
+        await execFileAsync('latexmk', latexCompileArguments(source, details.compiler), {
           cwd: project.folder,
           encoding: 'utf8',
           env: { ...process.env, PATH: compilePath() },
@@ -1001,7 +1007,7 @@ export class LatexProjectService {
         const source = posix.join(project.folder, mainFile)
         const compileCommand = [
           'latexmk',
-          ...latexCompileArguments(source).map(quoteShell)
+          ...latexCompileArguments(source, details.compiler).map(quoteShell)
         ].join(' ')
         const remoteCommand =
           `cd ${quoteShell(project.folder)} && ` +
@@ -1031,7 +1037,10 @@ export class LatexProjectService {
   }
 
   async update(input: UpdateLatexProjectInput): Promise<LatexWorkspace> {
-    const { project, connection } = this.requireProject(input.projectId)
+    const { project, connection, details } = this.requireProject(input.projectId)
+    const compiler = validateLatexCompiler(
+      input.compiler === undefined ? details.compiler : input.compiler
+    )
     const mainFile = normalizeProjectRelativePath(input.mainFile, 'Main LaTeX file', {
       extension: '.tex'
     })
@@ -1056,7 +1065,8 @@ export class LatexProjectService {
     this.store.updateLatexProject(input.projectId, {
       mainFile,
       overleafUrl,
-      contextFolder
+      contextFolder,
+      compiler
     })
     return this.getWorkspace(input.projectId)
   }

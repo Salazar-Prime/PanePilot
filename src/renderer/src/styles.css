@@ -5019,6 +5019,12 @@ select:focus-visible {
   background: #0e1119;
 }
 
+.latex-settings-fields .field > small {
+  color: #949ba8;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 .project-glyph.latex {
   color: #8ad4bd;
   background: #24433c;

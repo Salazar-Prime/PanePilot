@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { FileText, Folder, Github, Link2, X } from 'lucide-react'
-import type { Connection, Project } from '@shared/types'
+import type { Connection, LatexCompiler, Project } from '@shared/types'
+import { LATEX_COMPILERS } from '@shared/latexCompiler'
 import { useModalEscape } from '../lib/modalEscape'
 
 interface Props {
@@ -25,6 +26,7 @@ export function ProjectSettingsDialog({
     project.latex?.contextFolder ?? 'context'
   )
   const [overleafUrl, setOverleafUrl] = useState(project.latex?.overleafUrl ?? '')
+  const [compiler, setCompiler] = useState<LatexCompiler>(project.latex?.compiler ?? 'auto')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   useModalEscape(onClose, true, saving)
@@ -49,6 +51,7 @@ export function ProjectSettingsDialog({
           projectId: project.id,
           mainFile,
           contextFolder,
+          compiler,
           overleafUrl: overleafUrl.trim() || undefined
         })
       }
@@ -108,6 +111,23 @@ export function ProjectSettingsDialog({
                   />
                 </label>
               </div>
+              <label className="field">
+                <span>LaTeX compiler</span>
+                <select
+                  value={compiler}
+                  onChange={(event) => setCompiler(event.target.value as LatexCompiler)}
+                  disabled={saving}
+                  aria-describedby="latex-compiler-help"
+                >
+                  {LATEX_COMPILERS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+                <small id="latex-compiler-help">
+                  Auto follows your .latexmkrc; otherwise it uses pdfLaTeX. Applies to Recompile
+                  and Auto compile on the project machine. latexmk runs Biber when required.
+                </small>
+              </label>
               <label className="field">
                 <span>
                   <Link2 size={12} /> Overleaf URL

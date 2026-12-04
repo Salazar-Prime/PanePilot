@@ -131,9 +131,10 @@ describe('LaTeX project paths', () => {
     ).toThrow('inside the project folder')
   })
 
-  it('uses latexmk in PDF mode from the main file directory', () => {
+  it('defaults to PDF without overriding latexmk compiler configuration', () => {
     expect(latexCompileArguments('/srv/papers/draft/main.tex')).toEqual([
-      '-pdf',
+      '-e',
+      '$pdf_mode ||= 1;',
       '-interaction=nonstopmode',
       '-file-line-error',
       '-halt-on-error',

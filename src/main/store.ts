@@ -11,6 +11,7 @@ import type {
   LatexChatPurpose,
   LatexChatScope,
   LatexComment,
+  LatexCompiler,
   LatexInlineEditHistory,
   LatexInlineEditStatus,
   LatexProjectDetails,
@@ -24,6 +25,7 @@ import type {
   TerminalSessionKind
 } from '../shared/types'
 import { normalizeProjectIcon } from '../shared/project-icon'
+import { validateLatexCompiler } from '../shared/latexCompiler'
 import { validateQuickNotes, type QuickNotesDocument } from '../shared/quickNotes'
 import { DEFAULT_POWER_SAVING, validatePowerSaving, type PowerSavingSettings } from '../shared/powerSaving'
 import { MARKDOWN_HISTORY_LIMIT, MARKDOWN_PREVIEW_BYTE_LIMIT, type MarkdownViewerEntry, type MarkdownViewerSummary } from '../shared/markdownViewer'
@@ -70,6 +72,7 @@ type LatexProjectRow = {
   main_file: string
   overleaf_url: string | null
   context_folder: string
+  compiler: LatexCompiler
 }
 
 type LatexSectionRow = {
@@ -337,7 +340,8 @@ function mapLatexProject(row: LatexProjectRow): LatexProjectDetails {
     projectId: row.project_id,
     mainFile: row.main_file,
     overleafUrl: row.overleaf_url,
-    contextFolder: row.context_folder
+    contextFolder: row.context_folder,
+    compiler: row.compiler
   }
 }
 
@@ -632,7 +636,9 @@ export class Store {
         project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
         main_file TEXT NOT NULL DEFAULT 'main.tex',
         overleaf_url TEXT,
-        context_folder TEXT NOT NULL DEFAULT 'context'
+        context_folder TEXT NOT NULL DEFAULT 'context',
+        compiler TEXT NOT NULL DEFAULT 'auto'
+          CHECK (compiler IN ('auto', 'pdflatex', 'lualatex', 'xelatex'))
       );
 
       CREATE TABLE IF NOT EXISTS latex_sections (
@@ -730,6 +736,8 @@ export class Store {
 
     this.ensureAgentEventDeleteCascade()
     this.ensureGoogleDriveRcloneSchema()
+    this.ensureColumn('latex_projects', 'compiler',
+      `TEXT NOT NULL DEFAULT 'auto' CHECK (compiler IN ('auto', 'pdflatex', 'lualatex', 'xelatex'))`)
     this.ensureColumn('connections', 'ssh_alias', 'TEXT')
     this.ensureColumn('projects', 'created_at', `TEXT NOT NULL DEFAULT ''`)
     this.ensureColumn('projects', 'archived', 'INTEGER NOT NULL DEFAULT 0')
@@ -867,7 +875,7 @@ export class Store {
     // still present; migration must not delete saved sessions or their output.
     this.db.exec(`CREATE INDEX IF NOT EXISTS terminal_sessions_archive_idx
       ON terminal_sessions(project_id, archived, session_kind, updated_at DESC);
-      PRAGMA user_version = ${Math.max(previousVersion, 25)};`)
+      PRAGMA user_version = ${Math.max(previousVersion, 26)};`)
   }
 
   getPowerSavingSettings(): PowerSavingSettings {
@@ -1215,6 +1223,7 @@ export class Store {
       mainFile: string
       overleafUrl: string | null
       contextFolder: string
+      compiler?: LatexCompiler
     }
   }): Project {
     const id = randomUUID()
@@ -1241,14 +1250,15 @@ export class Store {
         this.db
           .prepare(
             `INSERT INTO latex_projects
-             (project_id, main_file, overleaf_url, context_folder)
-             VALUES (?, ?, ?, ?)`
+             (project_id, main_file, overleaf_url, context_folder, compiler)
+             VALUES (?, ?, ?, ?, ?)`
           )
           .run(
             id,
             input.latex.mainFile,
             input.latex.overleafUrl,
-            input.latex.contextFolder
+            input.latex.contextFolder,
+            validateLatexCompiler(input.latex.compiler)
           )
       }
     })
@@ -1415,7 +1425,7 @@ export class Store {
   getLatexProject(projectId: string): LatexProjectDetails | null {
     const row = this.db
       .prepare(
-        `SELECT project_id, main_file, overleaf_url, context_folder
+        `SELECT project_id, main_file, overleaf_url, context_folder, compiler
          FROM latex_projects WHERE project_id = ?`
       )
       .get(projectId) as LatexProjectRow | undefined
@@ -1428,6 +1438,7 @@ export class Store {
       mainFile: string
       overleafUrl: string | null
       contextFolder: string
+      compiler?: LatexCompiler
     }
   ): void {
     const project = this.getProjectForRuntime(projectId)
@@ -1437,10 +1448,11 @@ export class Store {
     this.db
       .prepare(
         `UPDATE latex_projects
-         SET main_file = ?, overleaf_url = ?, context_folder = ?
+         SET main_file = ?, overleaf_url = ?, context_folder = ?, compiler = ?
          WHERE project_id = ?`
       )
-      .run(input.mainFile, input.overleafUrl, input.contextFolder, projectId)
+      .run(input.mainFile, input.overleafUrl, input.contextFolder,
+        validateLatexCompiler(input.compiler === undefined ? project.latex.compiler : input.compiler), projectId)
     this.addActivity(projectId, null, 'latex-settings-updated', 'Updated LaTeX project settings')
   }
 

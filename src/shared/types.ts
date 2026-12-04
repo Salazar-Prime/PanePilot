@@ -16,6 +16,7 @@ export type TerminalSessionKind =
 export type LatexChatMode = 'ask' | 'edit'
 export type LatexChatScope = 'project' | 'section'
 export type LatexChatPurpose = 'writing' | 'inline-edit'
+export type LatexCompiler = 'auto' | 'pdflatex' | 'lualatex' | 'xelatex'
 export interface LatexSourceFile { path: string; revision: string; content: string | null }
 export interface LatexSourceSaveResult { saved: boolean; file: LatexSourceFile }
 export type AgentState =
@@ -184,6 +185,7 @@ export type CreateProjectInput =
         mainFile?: string
         overleafUrl?: string
         contextFolder?: string
+        compiler?: LatexCompiler
       }
     })
 
@@ -215,6 +217,7 @@ export interface LatexProjectDetails {
   mainFile: string
   overleafUrl: string | null
   contextFolder: string
+  compiler: LatexCompiler
 }
 
 export interface LatexSection {
@@ -343,6 +346,7 @@ export interface UpdateLatexProjectInput {
   mainFile: string
   overleafUrl?: string
   contextFolder: string
+  compiler?: LatexCompiler
 }
 
 export type LatexChangeKind = 'added' | 'modified' | 'deleted'
