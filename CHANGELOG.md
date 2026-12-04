@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.20.2 — 2026-12-04
+
+This release makes Files navigation quicker and keeps tab titles less cluttered.
+
+- In Files, Command + 1–9 opens the corresponding visible folder, file, or search
+  result in the focused pane. The parent-folder row counts when present, and a
+  missing entry never switches to a background terminal.
+- Terminal tab menu and close buttons, and Files tab close buttons, appear on
+  hover or keyboard focus without changing tab widths or shifting nearby tabs.
+
+The v0.20.2 desktop build supports Apple silicon Macs on macOS 12 or newer. It is
+ad-hoc signed and not Apple-notarized. Signed Sparkle updates are available to
+PanePilot v0.16.0 and newer; installation and restart always require user action.
+
 ## 0.20.1 — 2026-12-03
 
 This release adds PDF previews to the Files workspace.
