@@ -278,6 +278,7 @@ export function LatexProjectWorkspace({
     actions: shortcutActions,
     sessions: shortcutSessions,
     activeSessionId: activeSession?.id ?? null,
+    numberTarget: tab === 'files' ? 'files' : 'sessions',
     onSelectSession: selectShortcutSession
   })
 

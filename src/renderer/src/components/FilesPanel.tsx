@@ -1020,14 +1020,16 @@ function FilesPanelInstance({
                     <span>{fileName(file.preview.path)}</span>
                     {dirty && <i aria-label="Unsaved changes" />}
                   </button>
-                  <button
-                    className="file-preview-tab-close"
-                    aria-label={`Close ${fileName(file.preview.path)}`}
-                    title="Close file"
-                    onClick={() => closeFile(file.preview.path)}
-                  >
-                    <X size={12} />
-                  </button>
+                  <div className="tab-hover-actions">
+                    <button
+                      className="file-preview-tab-close"
+                      aria-label={`Close ${fileName(file.preview.path)}`}
+                      title="Close file"
+                      onClick={() => closeFile(file.preview.path)}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
                 </div>
               )
             })}

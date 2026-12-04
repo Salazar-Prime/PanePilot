@@ -62,6 +62,46 @@ if (!process.versions.electron) {
         assert.ok(strip.tabs.every((tab) => tab.nameScroll <= tab.nameWidth + 1), `${strip.kind}: all titles fit with spare room`)
         assert.ok(strip.scrollWidth <= strip.width + 1, `${strip.kind}: no needless scroll when titles fit`)
       }
+      window.webContents.debugger.attach('1.3')
+      await window.webContents.debugger.sendCommand('DOM.enable')
+      await window.webContents.debugger.sendCommand('CSS.enable')
+      await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true})
+      for (const kind of ['terminal','files']) {
+        for (const selected of [false,true]) {
+          const selector=`[data-kind="${kind}"] [data-active-tab="${selected}"]`
+          const before=await evaluate(`(()=>{const tab=document.querySelector('${selector}'),actions=tab.querySelector('.tab-hover-actions');return {width:tab.getBoundingClientRect().width,opacity:getComputedStyle(actions).opacity,pointer:getComputedStyle(actions).pointerEvents}})()`)
+          assert.equal(before.opacity, '0', `${kind}: ${selected?'active':'inactive'} controls hidden at rest`)
+          assert.equal(before.pointer, 'none', `${kind}: hidden controls cannot swallow title clicks`)
+          const {root:documentNode}=await window.webContents.debugger.sendCommand('DOM.getDocument')
+          const {nodeId}=await window.webContents.debugger.sendCommand('DOM.querySelector',{nodeId:documentNode.nodeId,selector})
+          await window.webContents.debugger.sendCommand('CSS.forcePseudoState',{nodeId,forcedPseudoClasses:['hover']})
+          await pause(180)
+          const hovered=await evaluate(`(()=>{const tab=document.querySelector('${selector}'),actions=tab.querySelector('.tab-hover-actions'),button=actions.querySelector('button'),rect=button.getBoundingClientRect();return {width:tab.getBoundingClientRect().width,opacity:getComputedStyle(actions).opacity,pointer:getComputedStyle(actions).pointerEvents,gradient:getComputedStyle(actions).backgroundImage,hit:button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))}})()`)
+          assert.equal(hovered.width, before.width, `${kind}: hover never moves tabs or changes title width`)
+          assert.equal(hovered.opacity,'1')
+          assert.equal(hovered.pointer,'none','The gradient itself never intercepts title clicks')
+          assert.ok(hovered.gradient.includes('linear-gradient') && hovered.gradient.includes('rgba(0, 0, 0, 0)'), `${kind}: controls have a transparent leading edge`)
+          assert.equal(hovered.hit,true,`${kind}: revealed controls receive pointer input`)
+          if (selected && process.env.PANEPILOT_UI_SCREENSHOT) await writeFile(process.env.PANEPILOT_UI_SCREENSHOT,(await window.webContents.capturePage()).toPNG())
+          await window.webContents.debugger.sendCommand('CSS.forcePseudoState',{nodeId,forcedPseudoClasses:[]})
+          await pause(180)
+          await evaluate(`document.querySelector('${selector} > button').focus()`)
+          window.webContents.sendInputEvent({type:'keyDown',keyCode:'Tab'})
+          window.webContents.sendInputEvent({type:'keyUp',keyCode:'Tab'})
+          await pause(180)
+          assert.equal(await evaluate(`getComputedStyle(document.querySelector('${selector} .tab-hover-actions')).opacity`),'1',`${kind}: keyboard focus reveals controls`)
+          await evaluate('document.activeElement.blur()')
+          await pause(180)
+        }
+      }
+      await evaluate(`document.querySelector('.tab-menu-button').setAttribute('aria-expanded','true')`)
+      await pause(180)
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector('.tab-hover-actions')).opacity`),'1','An open menu retains its trigger')
+      await evaluate(`document.querySelector('.tab-menu-button').setAttribute('aria-expanded','false')`)
+      await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]})
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector('.tab-hover-actions')).transitionDuration`),'0s')
+      await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[]})
+      window.webContents.debugger.detach()
       await evaluate('window.tabFixture.configure({width:650,active:1})'); await settle()
       for (const strip of await metrics()) {
         assert.ok(strip.tabs.filter((tab) => !tab.active).some((tab) => tab.nameScroll > tab.nameWidth + 1), `${strip.kind}: only crowded inactive names truncate`)
@@ -97,7 +137,7 @@ if (!process.versions.electron) {
         const active = strip.tabs.find((tab) => tab.active)
         assert.ok(active.left >= -1 && active.right <= strip.width + 1, `${strip.kind}: resize preserves selected visibility`)
       }
-      process.stdout.write('Tab titles passed: natural widths, active-title priority, inactive ellipsis only when crowded, overflow reveal, long-title wrapping, resize recovery, stable compact height, and no workspace scrolling.\n')
+      process.stdout.write('Tab titles passed: natural widths, active-title priority, overflow/wrapping, hover-only controls, keyboard focus, pointer hit testing, transparent fade, stable hover geometry, and reduced motion.\n')
       window.destroy(); app.exit(0)
     } catch (cause) {
       process.stderr.write(`${cause.stack ?? cause}\n`)
@@ -121,9 +161,9 @@ function fixture() {
       const tabs=names.map((name,i)=>{const active=i===state.active;
         if(kind==='terminal')return <div key={i} data-active-tab={active} className={'terminal-tab '+(active?'active':'')}>
           <button className="terminal-tab-select" onClick={()=>window.tabFixture.configure({active:i})}><StatusDot state="response-ready" compact/><TerminalProfileIcon profile="codex"/><Pin size={10}/><span data-title>{name}</span></button>
-          <button className="tab-menu-button" aria-label="Actions"><MoreHorizontal size={14}/></button><button className="tab-close-button" aria-label="Close"><X size={13}/></button></div>;
+          <div className="tab-hover-actions"><button className="tab-menu-button" aria-label="Actions"><MoreHorizontal size={14}/></button><button className="tab-close-button" aria-label="Close"><X size={13}/></button></div></div>;
         return <div key={i} data-active-tab={active} className={'file-preview-tab '+(active?'selected':'')}>
-          <button className="file-preview-tab-select" onClick={()=>window.tabFixture.configure({active:i})}><FileCode2 size={13}/><span data-title>{name}</span><i aria-label="Unsaved changes"/></button><button className="file-preview-tab-close"><X size={12}/></button></div>
+          <button className="file-preview-tab-select" onClick={()=>window.tabFixture.configure({active:i})}><FileCode2 size={13}/><span data-title>{name}</span><i aria-label="Unsaved changes"/></button><div className="tab-hover-actions"><button className="file-preview-tab-close"><X size={12}/></button></div></div>
       });
       return <section className="fixture-strip" data-kind={kind} style={{width:state.width}}><h3>{kind==='terminal'?'Project terminals':'Files'}</h3>{kind==='terminal'?<div className="terminal-tabs"><div data-strip className="terminal-tabs-scroll" ref={ref}>{tabs}</div></div>:<div data-strip className="file-preview-tabs" ref={ref}>{tabs}</div>}</section>
     }

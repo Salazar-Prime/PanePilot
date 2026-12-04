@@ -213,6 +213,7 @@ export function TerminalProjectWorkspace({
     actions: shortcutActions,
     sessions: shortcutSessions,
     activeSessionId: activeSession?.id ?? null,
+    numberTarget: tab === 'files' ? 'files' : 'sessions',
     onSelectSession: (id) => selectSession(id, false)
   })
   const renderedTerminalViews = useMemo(() => {
@@ -654,35 +655,38 @@ export function TerminalProjectWorkspace({
                         <RefreshCw size={12} />
                       </button>
                     )}
-                  <button
-                    className="tab-menu-button"
-                    aria-label={`Actions for ${session.name}`}
-                    onClick={(event) => {
-                      const bounds = event.currentTarget.getBoundingClientRect()
-                      setMenu((current) =>
-                        current?.sessionId === session.id
-                          ? null
-                          : {
-                              sessionId: session.id,
-                              top: bounds.bottom + 5,
-                              left: Math.max(8, bounds.right - 150)
-                            }
-                      )
-                    }}
-                  >
-                    <MoreHorizontal size={14} />
-                  </button>
-                  <button
-                    className="tab-close-button"
-                    aria-label={`Close ${session.name} tab`}
-                    title="Close tab (tmux session keeps running)"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      onCloseSession(session.id)
-                    }}
-                  >
-                    <X size={12} />
-                  </button>
+                  <div className="tab-hover-actions">
+                    <button
+                      className="tab-menu-button"
+                      aria-label={`Actions for ${session.name}`}
+                      aria-expanded={menu?.sessionId === session.id}
+                      onClick={(event) => {
+                        const bounds = event.currentTarget.getBoundingClientRect()
+                        setMenu((current) =>
+                          current?.sessionId === session.id
+                            ? null
+                            : {
+                                sessionId: session.id,
+                                top: bounds.bottom + 5,
+                                left: Math.max(8, bounds.right - 150)
+                              }
+                        )
+                      }}
+                    >
+                      <MoreHorizontal size={14} />
+                    </button>
+                    <button
+                      className="tab-close-button"
+                      aria-label={`Close ${session.name} tab`}
+                      title="Close tab (tmux session keeps running)"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onCloseSession(session.id)
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

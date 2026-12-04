@@ -21,6 +21,10 @@ Each profile has its own icon in terminal tabs, sidebar rows, and LaTeX chat swi
 Custom commands are managed as project [Actions](./actions.mdx), rather than ordinary
 terminal profiles.
 
+Terminal tab menu and close buttons appear on hover or keyboard focus. They float
+over the title's right edge with a soft fade, without changing tab widths. An open
+menu keeps its trigger visible; closing a tab still leaves its tmux session running.
+
 The New terminal dialog focuses the name field. Command/Control plus a displayed
 number focuses or chooses the matching control, Command/Control-Enter submits the
 form, and Escape closes it unless a launch is still settling.

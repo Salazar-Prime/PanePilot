@@ -10,6 +10,14 @@ The Files tab lists directories before files and excludes `.git` and `node_modul
 Selecting a text file opens it in the bundled Monaco editor with extension-based
 language detection.
 
+While Files is active, **Command/Control + 1–9** opens the corresponding entry in
+the displayed list. The `..` parent folder counts as entry 1 when present. Search
+results use their displayed order instead. Shortcuts affect only the focused split
+pane; a missing entry does nothing and never switches to a background terminal.
+
+The file tab's close button appears on hover or keyboard focus, floating over its
+right edge with a soft fade. It does not reserve title space or shift nearby tabs.
+
 File access is constrained to the project's canonical folder:
 
 - Local paths are resolved with real paths and rejected if they escape the project root.

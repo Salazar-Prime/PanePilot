@@ -107,6 +107,17 @@ async function runFixture() {
     await evaluate(`${expression}.click()`)
   }
   const api = (expression) => evaluate(`window.projectConsole.${expression}`)
+  const openFileByNumber = async (name) => {
+    const rows = '.workspace-pane.focused .pane-workspace-entry.active .files-layout .file-list > button.file-row'
+    await waitFor(`Array.from(document.querySelectorAll(${JSON.stringify(rows)})).some(row=>row.querySelector('span')?.textContent===${JSON.stringify(name)})`, `numbered Files entry: ${name}`)
+    assert.equal(await evaluate(`(() => {
+      const rows=Array.from(document.querySelectorAll(${JSON.stringify(rows)}));
+      const number=rows.findIndex(row=>row.querySelector('span')?.textContent===${JSON.stringify(name)})+1;
+      if(number<1||number>9)throw new Error('Fixture entry is outside the shortcut range.');
+      const event=new KeyboardEvent('keydown',{key:String(number),code:'Digit'+number,metaKey:true,bubbles:true,cancelable:true});
+      window.dispatchEvent(event);return event.defaultPrevented;
+    })()`), true)
+  }
   const withEditor = async (selector, code) => {
     // A hidden native window has no platform IME focus. Locate the live editor
     // ref through the React tree and use Monaco's ordinary edit API; production
@@ -348,7 +359,7 @@ async function runFixture() {
     await waitFor('document.querySelector(".markdown-body")?.textContent.includes("WORKFLOW_MARKDOWN_OK")', 'real local Markdown preview')
     await waitFor('Array.from(document.querySelectorAll(".markdown-body img")).some(image=>image.complete && image.naturalWidth>0)', 'real local image preview IPC')
     steps.push('Files reads real fixture Markdown and its local image through production file IPC.')
-    await clickText('.file-row span', 'report.pdf')
+    await openFileByNumber('report.pdf')
     await waitFor('document.querySelectorAll(".file-pdf-preview [data-pdf-page]").length===3 && document.querySelector(".file-pdf-preview canvas")?.width>100', 'Files opens actual three-page PDF with bundled PDF.js worker')
     assert.equal(await evaluate('[...document.querySelectorAll(".preview-header button")].some(b=>b.textContent.trim()==="Edit")'), false, 'PDF bytes are never offered to Monaco for editing.')
     assert.equal(await evaluate('!!document.querySelector(".file-pdf-preview .latex-pdf-auto-compile,.file-pdf-preview .latex-pdf-compile-button")'), false)
@@ -377,6 +388,11 @@ async function runFixture() {
     await waitFor('document.querySelector(".file-editor-shell .view-lines")?.textContent.includes("UNSAVED_FILES_DRAFT")', 'Files draft typed')
     await clickText('.project-row .sidebar-row-main', 'Workflow manuscript')
     await waitFor('!!document.querySelector(".latex-project-workspace .monaco-editor textarea")', 'real LaTeX source from main-process scan')
+    await clickText('.workspace-tabs button', 'Files')
+    await openFileByNumber('main.tex')
+    await waitFor(`!!document.querySelector('.latex-project-workspace [data-file-path="main.tex"].selected')`, 'LaTeX Files uses the same number shortcuts')
+    await clickText('.workspace-tabs button', 'Manuscript')
+    steps.push('Command-number opens the displayed file entry in actual terminal and LaTeX workspaces, without switching to a remembered terminal.')
     assert.equal(await evaluate('!!document.querySelector(".latex-autosave-toggle")'), false, 'Autosave is unconditional; no option is exposed.')
     const manuscriptPath = join(temp, 'projects/manuscript/main.tex')
     const originalSource = await readFile(manuscriptPath, 'utf8')

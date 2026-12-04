@@ -1070,6 +1070,7 @@ select:focus-visible {
 }
 
 .terminal-tab {
+  --tab-control-surface: #0e1016;
   position: relative;
   display: flex;
   min-width: 130px;
@@ -1114,11 +1115,13 @@ select:focus-visible {
 }
 
 .terminal-tab:hover {
+  --tab-control-surface: #13161d;
   color: #b2b8c4;
   background: #13161d;
 }
 
 .terminal-tab.active {
+  --tab-control-surface: #090b10;
   min-width: 0;
   max-width: 100%;
   flex-shrink: 0;
@@ -1134,7 +1137,7 @@ select:focus-visible {
   flex: 1;
   align-items: center;
   gap: 7px;
-  padding: 0 3px 0 12px;
+  padding: 0 12px;
   color: inherit;
   border: 0;
   background: transparent;
@@ -1181,24 +1184,20 @@ select:focus-visible {
   border: 0;
   border-radius: 4px;
   background: transparent;
-  opacity: 0;
 }
 
 .tab-reconnect-button {
   margin-right: 0;
   color: #9eabf2;
+  opacity: 0;
 }
 
 .tab-close-button {
   margin-right: 6px;
 }
 
-.terminal-tab:hover .tab-menu-button,
-.terminal-tab.active .tab-menu-button,
 .terminal-tab:hover .tab-reconnect-button,
 .terminal-tab.active .tab-reconnect-button,
-.terminal-tab:hover .tab-close-button,
-.terminal-tab.active .tab-close-button,
 .tab-reconnect-button:focus-visible {
   opacity: 1;
 }
@@ -2030,6 +2029,8 @@ select:focus-visible {
 }
 
 .file-preview-tab {
+  --tab-control-surface: #0c0e13;
+  position: relative;
   display: flex;
   min-width: 116px;
   flex: 0 1 auto;
@@ -2041,6 +2042,7 @@ select:focus-visible {
 }
 
 .file-preview-tab.selected {
+  --tab-control-surface: #11141b;
   min-width: 0;
   max-width: 100%;
   flex-shrink: 0;
@@ -2063,7 +2065,7 @@ select:focus-visible {
   min-width: 0;
   flex: 1;
   gap: 6px;
-  padding-left: 9px;
+  padding-inline: 9px;
   font-family: "SFMono-Regular", "Cascadia Code", monospace;
   font-size: 9px;
 }
@@ -2104,19 +2106,56 @@ select:focus-visible {
 
 .file-preview-tab-close {
   width: 25px;
+  height: 26px;
   flex: 0 0 25px;
   justify-content: center;
-  opacity: 0;
-}
-
-.file-preview-tab:hover .file-preview-tab-close,
-.file-preview-tab.selected .file-preview-tab-close {
-  opacity: 1;
+  border-radius: 4px;
 }
 
 .file-preview-tab-close:hover {
   color: #f0f1f5;
   background: #252a34;
+}
+
+/* Controls float over the title rather than reserving width or moving neighbors.
+   The feathered leading edge keeps the reveal quiet on either tab surface. */
+.tab-hover-actions {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 0 auto;
+  display: flex;
+  align-items: center;
+  padding-left: 18px;
+  padding-right: 3px;
+  background: linear-gradient(to right, transparent, var(--tab-control-surface) 18px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease-out;
+}
+
+.tab-hover-actions .tab-menu-button,
+.tab-hover-actions .tab-close-button {
+  margin-right: 0;
+}
+
+.terminal-tab:has(> .tab-reconnect-button) > .tab-hover-actions {
+  right: 25px;
+}
+
+:is(.terminal-tab, .file-preview-tab):hover > .tab-hover-actions,
+:is(.terminal-tab, .file-preview-tab):has(:focus-visible) > .tab-hover-actions,
+.tab-hover-actions:has([aria-expanded="true"]) {
+  opacity: 1;
+}
+
+:is(.terminal-tab, .file-preview-tab):hover > .tab-hover-actions > button,
+:is(.terminal-tab, .file-preview-tab):has(:focus-visible) > .tab-hover-actions > button,
+.tab-hover-actions:has([aria-expanded="true"]) > button {
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-hover-actions { transition: none; }
 }
 
 .preview-header {

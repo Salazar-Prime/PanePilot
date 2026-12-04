@@ -27,7 +27,7 @@ if (!process.versions.electron) {
           }` }))
       } }] })
     const css = await readFile(join(root, 'src/renderer/src/styles.css'), 'utf8')
-    await writeFile(join(temp, 'index.html'), `<html><head><style>${css}html,body,#root{height:100%;margin:0}#root{display:flex}textarea{width:100%;height:100%}</style></head><body><div id="root"></div><script src="fixture.js"></script></body></html>`)
+    await writeFile(join(temp, 'index.html'), `<html><head><style>${css}html,body,#root{height:100%;margin:0}#root{display:flex}.fixture-pane{flex:1;min-width:0;height:100%}.fixture-entry,.fixture-workspace{height:100%;width:100%}textarea{width:100%;height:100%}</style></head><body><div id="root"></div><script src="fixture.js"></script></body></html>`)
     const env = { ...process.env }
     delete env.ELECTRON_RUN_AS_NODE
     const code = await new Promise((done, reject) => {
@@ -61,6 +61,10 @@ if (!process.versions.electron) {
     }
     const tabs = () => evaluate(`Array.from(document.querySelectorAll('.file-preview-tab'),e=>({path:e.dataset.filePath,temporary:e.classList.contains('temporary')}))`)
     const clickText = (text) => evaluate(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent.trim()===${JSON.stringify(text)}).click()`)
+    const pressNumber = (number, extra = {}) => evaluate(`(()=>{
+      const event=new KeyboardEvent('keydown',{key:'${number}',code:'Digit${number}',metaKey:true,bubbles:true,cancelable:true,...${JSON.stringify(extra)}});
+      (document.activeElement??document.body).dispatchEvent(event);return event.defaultPrevented;
+    })()`)
     try {
       await window.loadFile(join(temp, 'index.html'))
       for (const projectId of ['local-files', 'ssh-files']) {
@@ -134,6 +138,56 @@ if (!process.versions.electron) {
         }
       }
 
+      // The production workspace shortcut hook routes numbers to the displayed
+      // Files rows, not the remembered terminal tabs behind that capability.
+      for (const projectId of ['shortcut-local', 'shortcut-ssh']) {
+        await evaluate(`window.changeFiles({projectId:${JSON.stringify(projectId)},request:null})`)
+        await waitFor(`${row('docs')}!==undefined`)
+        assert.equal(await pressNumber(1), true)
+        await waitFor(`${row('..')}!==undefined`)
+        await pressNumber(2)
+        await waitFor(`${tab('docs/guide.txt')}?.classList.contains('temporary')`)
+        await pressNumber(1)
+        await waitFor(`${row('docs')}!==undefined && ${row('..')}===undefined`)
+        await pressNumber(9)
+        await waitFor(`${tab('draft.txt')}?.classList.contains('selected')`)
+        for (const extra of [{repeat:true},{isComposing:true},{shiftKey:true},{altKey:true}]) {
+          assert.equal(await pressNumber(1, extra), false)
+          assert.equal(await evaluate(`${row('..')}===undefined`), true)
+        }
+        await evaluate(`{const modal=document.createElement('div');modal.id='blocking-dialog';modal.setAttribute('role','dialog');modal.setAttribute('aria-modal','true');document.body.append(modal)}`)
+        assert.equal(await pressNumber(1), false, 'A modal owns keyboard input')
+        await evaluate(`document.getElementById('blocking-dialog').remove()`)
+        await pressNumber(1, {metaKey:false,ctrlKey:true})
+        await waitFor(`${row('..')}!==undefined`)
+        await pressNumber(1)
+        await waitFor(`${row('docs')}!==undefined`)
+        await evaluate(`{const e=document.querySelector('[aria-label="Search project files"]');e.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'guide');e.dispatchEvent(new Event('input',{bubbles:true}))}`)
+        await waitFor(`${row('docs/guide.txt')}!==undefined`)
+        await pressNumber(1)
+        await waitFor(`${tab('docs/guide.txt')}?.classList.contains('selected')`)
+        assert.equal(await pressNumber(9), true, 'Out-of-range numbers stay reserved for Files')
+        await evaluate(`{const e=document.querySelector('[aria-label="Search project files"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'no-such-file');e.dispatchEvent(new Event('input',{bubbles:true}))}`)
+        await waitFor(`document.querySelector('.file-search-empty')!==null`)
+        assert.equal(await pressNumber(1), true)
+        assert.deepEqual(await evaluate('window.sessionSelections'), [], 'Files never activates a background terminal')
+      }
+      await evaluate(`window.changeFiles({capability:'terminal'})`)
+      await waitFor(`document.querySelector('.workspace-panel-cache[aria-hidden="true"]')!==null`)
+      await pressNumber(2)
+      assert.equal(await evaluate('window.sessionSelections.at(-1).id'), 'session-2', 'Terminal shortcuts still work with Files cached but hidden')
+      await evaluate(`window.changeFiles({projectId:'split-left',capability:'files',split:true,focused:'right'})`)
+      await waitFor(`document.querySelectorAll('.workspace-pane .file-row').length>4`)
+      await pressNumber(2)
+      await waitFor(`document.querySelector('[data-pane="right"] [data-file-path="alpha.txt"]')!==null`)
+      assert.equal(await evaluate(`document.querySelector('[data-pane="left"] .file-preview-tab')===null`), true, 'Only the focused split pane opens a file')
+      await evaluate(`window.changeFiles({focused:'left'})`)
+      await waitFor(`document.querySelector('[data-pane="left"]').classList.contains('focused')`)
+      await pressNumber(3)
+      await waitFor(`document.querySelector('[data-pane="left"] [data-file-path="bravo.txt"]')!==null`)
+      assert.equal(await evaluate(`document.querySelector('[data-pane="right"] .file-preview-tab.selected').dataset.filePath`), 'alpha.txt')
+      await evaluate(`window.changeFiles({split:false,focused:'left'})`)
+
       // Edits made while another preview is loading must win over replacement.
       await evaluate(`window.changeFiles({projectId:'race-files',request:null})`)
       await waitFor(`document.querySelector('.file-row')!==null`)
@@ -157,7 +211,7 @@ if (!process.versions.electron) {
       await evaluate(`window.searchRow.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,detail:2}))`)
       await waitFor(`!${tab('docs/guide.txt')}.classList.contains('temporary')`)
       assert.deepEqual(await evaluate(`window.errors`), [])
-      process.stdout.write('File tabs passed: single preview slot, keep-on-tab-click/double-click, delayed double-click coalescing, edit/draft protection, latest intent, linked Source/reveal, cache restoration, local and SSH projects.\n')
+      process.stdout.write('File tabs passed: temporary/kept tabs, read races, drafts, cache restoration, local/SSH number shortcuts, parent/search order, modal guards, focused split panes, and terminal shortcut fallback.\n')
       window.destroy()
       app.exit(0)
     } catch (error) {
@@ -172,16 +226,23 @@ function fixture() {
   return `
     import React from 'react';import {createRoot} from 'react-dom/client';
     import {FilesPanel} from './src/renderer/src/components/FilesPanel';
+    import {useProjectShortcuts} from './src/renderer/src/lib/projectShortcuts';
     const paths=['alpha.txt','bravo.txt','image.png','data.bin','index.html','readme.md','slow.txt','draft.txt','fresh.txt','late.txt','latest.txt','linked.md','docs/guide.txt'];
     const entries=paths.map(path=>({path,name:path.split('/').at(-1),kind:'file',size:100}));
+    const listing=path=>path==='docs'?entries.filter(e=>e.path.startsWith('docs/')):[{path:'docs',name:'docs',kind:'directory'},...entries.filter(e=>!e.path.includes('/'))];
     const preview=path=>({path,content:path.endsWith('.md')?'# Readme\\nline two\\nline three':path.endsWith('.html')?'<h1>HTML</h1>':path,binary:/\\.(png|bin)$/.test(path),truncated:false,imageMimeType:path.endsWith('.png')?'image/png':null,imageDataUrl:path.endsWith('.png')?'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/9XcAAAAASUVORK5CYII=':null});
     window.errors=[];window.addEventListener('error',e=>window.errors.push(e.message));window.confirm=()=>false;
-    window.reads=[];window.saves=[];window.pending={};window.deferPaths=new Set();window.requestId=0;
+    window.reads=[];window.saves=[];window.pending={};window.deferPaths=new Set();window.requestId=0;window.sessionSelections=[];
     window.resolveFile=path=>{const resolve=window.pending[path];delete window.pending[path];window.deferPaths.delete(path);resolve(preview(path))};
-    window.projectConsole={files:{list:async()=>entries,search:async(projectId,query)=>entries.filter(e=>e.path.includes(query)),preview:async(projectId,path)=>{window.reads.push({projectId,path});if(window.deferPaths.has(path))return new Promise(done=>window.pending[path]=done);return preview(path)},
+    window.projectConsole={files:{list:async(projectId,path)=>listing(path),search:async(projectId,query)=>entries.filter(e=>e.path.includes(query)),preview:async(projectId,path)=>{window.reads.push({projectId,path});if(window.deferPaths.has(path))return new Promise(done=>window.pending[path]=done);return preview(path)},
       open:async(projectId,path)=>({kind:'file',path,directoryPath:'.',entries,preview:preview(path)}),save:async(projectId,path,content)=>{window.saves.push({projectId,path,content})}},system:{openExternal:async()=>{}}};
-    const root=createRoot(document.getElementById('root'));let state={projectId:'local-files',mounted:true,request:null};
-    const render=()=>root.render(state.mounted?<FilesPanel project={{id:state.projectId,name:'Files',connectionId:state.projectId==='local-files'?'local':'ssh:fixture',folder:'/fixture',sessions:[]}} openFileRequest={state.request}/>:null);
+    function Workspace({state,side}) {
+      const projectId=side==='right'?'split-right':state.projectId;
+      const shortcuts=useProjectShortcuts({scopeId:projectId,actions:[],sessions:Array.from({length:9},(_,i)=>({id:'session-'+(i+1),label:'Terminal '+(i+1)})),activeSessionId:null,numberTarget:state.capability==='files'?'files':'sessions',onSelectSession:id=>window.sessionSelections.push({projectId,id})});
+      return <div data-pane={side} className={'fixture-pane workspace-pane '+(state.focused===side?'focused':'')}><div className="fixture-entry pane-workspace-entry active"><div className="fixture-workspace project-workspace" ref={shortcuts.rootRef}><div className={'workspace-panel-cache '+(state.capability==='files'?'active':'')} aria-hidden={state.capability!=='files'}><FilesPanel project={{id:projectId,name:'Files',connectionId:projectId.includes('local')?'local':'ssh:fixture',folder:'/fixture',sessions:[]}} openFileRequest={side==='left'?state.request:null}/></div></div></div></div>;
+    }
+    const root=createRoot(document.getElementById('root'));let state={projectId:'local-files',mounted:true,request:null,capability:'files',split:false,focused:'left'};
+    const render=()=>root.render(state.mounted?<><Workspace state={state} side="left"/>{state.split&&<Workspace state={state} side="right"/>}</>:null);
     window.changeFiles=change=>{state={...state,...change};render()};render();
   `
 }

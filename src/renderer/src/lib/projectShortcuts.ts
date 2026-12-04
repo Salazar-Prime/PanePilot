@@ -38,6 +38,7 @@ interface ProjectShortcutsOptions {
   actions: ProjectShortcutAction[]
   sessions: ProjectShortcutSession[]
   activeSessionId: string | null
+  numberTarget?: 'sessions' | 'files'
   onSelectSession(id: string): void | Promise<void>
 }
 
@@ -217,6 +218,7 @@ export function useProjectShortcuts(
 
     function handleKeyDown(event: KeyboardEvent) {
       if (
+        event.defaultPrevented ||
         event.repeat ||
         event.isComposing ||
         !isActiveProjectWorkspace(rootRef.current)
@@ -275,6 +277,19 @@ export function useProjectShortcuts(
       }
 
       const directIndex = directSessionIndex(event)
+      if (directIndex != null && options.numberTarget === 'files') {
+        // Use the rendered order, including the parent folder and search results.
+        // Reserve the whole chord here, even when that row does not exist, so a
+        // remembered terminal behind Files can never claim an out-of-range key.
+        event.preventDefault()
+        event.stopPropagation()
+        setOpen(false)
+        const row = rootRef.current?.querySelectorAll<HTMLButtonElement>(
+          '.files-layout .file-list > button.file-row'
+        )[directIndex]
+        if (row && !row.disabled && row.getClientRects().length) row.click()
+        return
+      }
       if (directIndex != null && selectSession(directIndex)) {
         event.preventDefault()
         event.stopPropagation()
