@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { Compartment, EditorSelection, EditorState, StateEffect, StateField, type Range } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, drawSelection, dropCursor, highlightActiveLine,
-  highlightActiveLineGutter, hoverTooltip, keymap, lineNumbers, type DecorationSet } from '@codemirror/view'
+  highlightActiveLineGutter, hoverTooltip, keymap, lineNumbers, showTooltip, type Tooltip, type DecorationSet } from '@codemirror/view'
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit } from '@codemirror/language'
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete'
 import { defaultKeymap, indentWithTab } from '@codemirror/commands'
@@ -14,6 +14,8 @@ import type { LatexEditorAction, LatexEditorHandle } from '../lib/latexEditorAda
 import { latexCodeMirrorCompletions, latexCodeMirrorHighlighting, latexCodeMirrorLanguage,
   latexEnvironmentFolding } from '../lib/latexCodeMirrorLanguage'
 import { useModalEscape } from '../lib/modalEscape'
+import { latexMathAt } from '../lib/latexMath'
+import type { LatexCompletionIndex } from '@shared/latexIntelligence'
 
 interface Props {
   path: string
@@ -24,7 +26,18 @@ interface Props {
   onMount(editor: LatexEditorHandle): void
   graphicPreview(line: string, column: number): Promise<{ path: string; preview: FilePreview } | null>
   openGraphic(path: string): void
+  references?: LatexCompletionIndex
 }
+
+const setMathTooltip = StateEffect.define<Tooltip | null>()
+const keyboardMath = StateField.define<Tooltip | null>({
+  create: () => null,
+  update(value, transaction) {
+    for (const effect of transaction.effects) if (effect.is(setMathTooltip)) return effect.value
+    return transaction.docChanged || transaction.selection ? null : value
+  },
+  provide: (field) => showTooltip.from(field)
+})
 
 const replaceDecorations = StateEffect.define<DecorationSet>()
 const decorations = StateField.define<DecorationSet>({
@@ -98,6 +111,8 @@ function CodeMirrorDocument(props: Props) {
     const zones = new Map<string, monaco.editor.IViewZone>()
     const collections = new Set<{ ids: string[] }>()
     const actions = new Map<string, LatexEditorAction>()
+    let mathRequest = 0
+    let mathPending = false
     const listeners = {
       selection: new Set<() => void>(), model: new Set<() => void>(),
       scroll: new Set<() => void>(), layout: new Set<() => void>()
@@ -139,22 +154,49 @@ function CodeMirrorDocument(props: Props) {
       else void model.undo()
       return true
     }
+    const mathTooltip = async (at: number): Promise<Tooltip | null> => {
+      const version = model.getVersionId()
+      const range = latexMathAt(view.state.doc.toString(), at)
+      if (!range) return null
+      const { renderLatexMathPreview } = await import('../lib/latexMathPreview')
+      if (disposed || model.isDisposed() || version !== model.getVersionId()) return null
+      return { pos: range.from, end: range.to, above: true, create: () => ({ dom: renderLatexMathPreview(range) }) }
+    }
+    const previewMath = () => {
+      const request = ++mathRequest
+      const at = view.state.selection.main.head
+      mathPending = true
+      void mathTooltip(at).then((tooltip) => {
+        if (!disposed && request === mathRequest && at === view.state.selection.main.head) {
+          mathPending = false
+          view.dispatch({ effects: setMathTooltip.of(tooltip) })
+        }
+      }).catch(() => { if (request === mathRequest) mathPending = false })
+    }
+    actions.set('panepilot.latex.preview-math', { id: 'panepilot.latex.preview-math', label: 'Preview math at cursor', run: previewMath })
     const view = new EditorView({
       parent: container.current,
       state: EditorState.create({ doc: model.getValue(), extensions: [
-        theme, decorations, latexCodeMirrorLanguage, latexCodeMirrorHighlighting,
+        theme, decorations, keyboardMath, latexCodeMirrorLanguage, latexCodeMirrorHighlighting,
         latexEnvironmentFolding, lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(),
         drawSelection(), dropCursor(), bracketMatching(), indentOnInput(), indentUnit.of('  '),
         closeBrackets(), foldGutter(), EditorView.lineWrapping, highlightSelectionMatches(),
-        autocompletion({ override: [latexCodeMirrorCompletions], activateOnTyping: true }),
+        autocompletion({ override: [(context) => latexCodeMirrorCompletions(context, () => live.current.references)], activateOnTyping: true }),
         readonly.current.of(EditorState.readOnly.of(props.readOnly)),
         EditorView.contentAttributes.of({ 'aria-label': 'LaTeX source editor', spellcheck: 'false' }),
         keymap.of([
           { key: 'Mod-z', run: () => undo(false) }, { key: 'Mod-Shift-z', run: () => undo(true) },
           { key: 'Mod-y', run: () => undo(true) },
+          { key: 'Mod-Shift-m', run: () => { previewMath(); return true } },
+          { key: 'Escape', run: () => {
+            if (!view.state.field(keyboardMath) && !mathPending) return false
+            mathRequest++; mathPending = false
+            view.dispatch({ effects: setMathTooltip.of(null) }); return true
+          } },
           ...closeBracketsKeymap, ...completionKeymap, ...searchKeymap, ...foldKeymap, ...defaultKeymap, indentWithTab
         ]),
         EditorView.updateListener.of((update) => {
+          if (update.docChanged || update.selectionSet) { mathRequest++; mathPending = false }
           if (update.docChanged && !applyingModel) {
             const edits: monaco.editor.IIdentifiedSingleEditOperation[] = []
             update.changes.iterChanges((fromA, toA, fromB, toB) => {
@@ -186,6 +228,7 @@ function CodeMirrorDocument(props: Props) {
             return true
           }
         }),
+        hoverTooltip((_active, at) => mathTooltip(at), { hoverTime: 300 }),
         hoverTooltip(async (active, at) => {
           const version = model.getVersionId()
           const path = live.current.path

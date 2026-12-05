@@ -57,6 +57,9 @@ import {
 import type { ParsedLatexSection, Store } from './store'
 import type { TerminalManager } from './terminal-manager'
 import { readLatexSource, saveLatexSource } from './latex-source-files'
+import { LatexReferenceIndex } from './latex-reference-index'
+import { captureSyncIdentity, locateSourceInPdf } from './latex-synctex'
+import type { LatexSourceLocation } from '../shared/latexIntelligence'
 
 const MAX_LATEX_FILES = 256
 const MAX_LATEX_SCAN_ENTRIES = 20_000
@@ -656,6 +659,7 @@ export function latexCompileArguments(mainFile: string, compiler: LatexCompiler 
     '-interaction=nonstopmode',
     '-file-line-error',
     '-halt-on-error',
+    '-synctex=1',
     '-cd',
     mainFile
   ]
@@ -908,6 +912,7 @@ export function diffLatexFile(
 
 export class LatexProjectService {
   private readonly metadata: ProjectMetadataService
+  private readonly references = new LatexReferenceIndex()
 
   constructor(
     private readonly store: Store,
@@ -968,7 +973,10 @@ export class LatexProjectService {
   async getPdf(projectId: string): Promise<LatexPdfDocument> {
     const { project, connection, details } = this.requireProject(projectId)
     const path = latexPdfPath(details.mainFile)
-    if (connection.kind === 'local') return readLocalPdf(project.folder, path)
+    if (connection.kind === 'local') {
+      const pdf = await readLocalPdf(project.folder, path)
+      return { ...pdf, syncIdentity: await captureSyncIdentity(project.folder, connection, details.mainFile, projectId, pdf) }
+    }
 
     const remote = await readRemoteBinaryFile(
       connection.sshAlias ?? connection.name,
@@ -980,7 +988,18 @@ export class LatexProjectService {
     if (!signature.subarray(0, 5).equals(Buffer.from('%PDF-'))) {
       throw new Error(`“${path}” is not a valid PDF file.`)
     }
-    return { path, ...remote }
+    const pdf = { path, ...remote }
+    return { ...pdf, syncIdentity: await captureSyncIdentity(project.folder, connection, details.mainFile, projectId, pdf) }
+  }
+
+  referenceIndex(projectId: string) {
+    const { project, connection } = this.requireProject(projectId)
+    return this.references.read(project.folder, connection)
+  }
+
+  forwardSync(projectId: string, snapshot: LatexPdfDocument, source: LatexSourceLocation) {
+    const { project, connection, details } = this.requireProject(projectId)
+    return locateSourceInPdf(project.folder, connection, details.mainFile, projectId, snapshot, source)
   }
 
   async compile(projectId: string): Promise<LatexPdfDocument> {

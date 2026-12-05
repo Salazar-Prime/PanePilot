@@ -458,6 +458,11 @@ function registerIpc(): void {
   ipcMain.handle('latex:read-source', (event, projectId: string, path: string, knownRevision?: string) => {
     sourceSender(event); return latex.readSource(projectId, path, knownRevision)
   })
+  ipcMain.handle('latex:reference-index', (event, projectId: string) => {
+    sourceSender(event)
+    if (typeof projectId !== 'string') throw new Error('Choose a LaTeX project.')
+    return latex.referenceIndex(projectId)
+  })
   ipcMain.handle('latex:save-source', (event, projectId: string, path: string, content: string, expectedContent: string) => {
     sourceSender(event); return appUpdates.protectRestartWhile(() => latex.saveSource(projectId, path, content, expectedContent))
   })
@@ -506,6 +511,13 @@ function registerIpc(): void {
         expectedPdfSnapshot(path, () => latex.compile(projectId)), true
       )
     )
+  })
+  ipcMain.handle('latex:forward-sync', async (event, projectId: string, snapshotId: string, source: import('../shared/latexIntelligence').LatexSourceLocation) => {
+    const ownerId = pdfSnapshotOwner(event)
+    const path = pdfSnapshotPath(projectId)
+    if (typeof snapshotId !== 'string') throw new Error('Choose the open PDF snapshot.')
+    const snapshot = await pdfSnapshots.read(ownerId, snapshotId, `${projectId}\0${path}`)
+    return latex.forwardSync(projectId, snapshot, source)
   })
   ipcMain.handle('files:get-pdf-snapshot', (event, projectId: string, path: string, refresh = false) => {
     const ownerId = pdfSnapshotOwner(event)

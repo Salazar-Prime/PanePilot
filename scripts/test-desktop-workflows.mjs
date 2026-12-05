@@ -481,7 +481,7 @@ async function runFixture() {
         const current=pending.pop();if(!current||seen.has(current))continue;seen.add(current);
         for(let hook=current.memoizedState;hook&&typeof hook==='object';hook=hook.next){
           const view=hook.memoizedState?.current?.view;
-          if(view?.dom===container){view.dispatch({changes:{from:0,insert:'% CODEMIRROR_SAVED\\n'}});return;}
+          if(view?.dom===container){window.fixtureCodeMirrorView=view;view.dispatch({changes:{from:0,insert:'% CODEMIRROR_SAVED\\n'}});return;}
         }
         if(current.child)pending.push(current.child);if(current.sibling)pending.push(current.sibling);if(current.return)pending.push(current.return);
       }
@@ -493,6 +493,19 @@ async function runFixture() {
     await evaluate('window.fixtureCodeMirrorNode=document.querySelector(".latex-manuscript .cm-editor")')
     await writeFile(manuscriptPath, '% CODEMIRROR_EXTERNAL_REFRESH\n' + await readFile(manuscriptPath, 'utf8'))
     await waitFor('document.querySelector(".latex-manuscript .cm-content").textContent.includes("CODEMIRROR_EXTERNAL_REFRESH")', 'Preview adopts clean backend changes')
+    const referenceIndex = await api(`latex.referenceIndex(${JSON.stringify(latex.id)})`)
+    assert.ok(referenceIndex.citations.some(item=>item.key==='workflow2026' && item.title==='Workflow bibliography'))
+    await evaluate(`(() => {const view=window.fixtureCodeMirrorView;const at=view.state.doc.toString().indexOf('E=mc^2');view.dispatch({selection:{anchor:at+2}});view.focus();view.contentDOM.dispatchEvent(new KeyboardEvent('keydown',{key:'M',code:'KeyM',keyCode:77,metaKey:true,shiftKey:true,bubbles:true,cancelable:true}));})()`)
+    await waitFor('!!document.querySelector(".latex-math-preview .katex")', 'Bundled math module and styles render under production CSP')
+    await evaluate(`window.fixtureCodeMirrorView.contentDOM.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`)
+    await waitFor('!document.querySelector(".latex-math-preview")', 'Math preview dismisses with Escape')
+    await clickText('.latex-show-in-pdf', 'Show in PDF')
+    await waitFor('document.querySelector(".latex-pdf-inline-error")?.textContent.includes("Recompile")', 'Source navigation requests a compile when the snapshot has no SyncTeX data')
+    const fileNavigationSnapshot = await api(`files.getPdfSnapshot(${JSON.stringify(latex.id)},'main.pdf',false)`)
+    const rejectedSync = await evaluate(`window.projectConsole.latex.forwardSync(${JSON.stringify(latex.id)},${JSON.stringify(fileNavigationSnapshot.snapshotId)},{path:'main.tex',line:1,column:1}).then(()=>'',error=>error.message)`)
+    assert.ok(rejectedSync.includes('another project or viewer'))
+    await api(`files.releasePdfSnapshot(${JSON.stringify(fileNavigationSnapshot.snapshotId)})`)
+    steps.push('Project-wide bibliography indexing crosses real IPC; lazy math/MathML renders under production CSP; Show in PDF routes to the persistent viewer, explains missing SyncTeX and rejects a Files-scoped snapshot.')
     await clickText('.workspace-tabs button', 'PDF Preview')
     await clickText('.workspace-tabs button', 'Manuscript')
     assert.equal(await evaluate('document.querySelector(".latex-manuscript .cm-editor")===window.fixtureCodeMirrorNode'), true, 'PDF switching keeps the preview mounted.')
@@ -670,7 +683,8 @@ async function prepare(fixture, tmux) {
     { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'WORKFLOW_ARCHIVE_OK synthetic archived answer.' }] } }
   ]
   await writeFile(join(temp, 'synthetic-home/.codex/sessions/fixture.jsonl'), records.map(record => JSON.stringify({ timestamp: '2026-01-01T00:00:00.000Z', ...record })).join('\n') + '\n')
-  await writeFile(join(latexFolder, 'main.tex'), '\\documentclass{article}\n\\begin{document}\n\\section{Workflow section}\nSaved manuscript source.\n\\end{document}\n')
+  await writeFile(join(latexFolder, 'main.tex'), '\\documentclass{article}\n\\begin{document}\n\\section{Workflow section}\nSaved manuscript source. Mathematics: $E=mc^2$.\n\\end{document}\n')
+  await writeFile(join(latexFolder, 'library.bib'), '@article{workflow2026,title={Workflow bibliography},author={A. Writer},year={2026}}')
   await writeFile(join(latexFolder, 'main.pdf'), pdf())
 }
 

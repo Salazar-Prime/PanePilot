@@ -252,6 +252,7 @@ export interface PdfDocument {
   size: number
   modifiedAt: string
   dataBase64: string
+  syncIdentity?: import('./latexIntelligence').LatexSyncIdentity
 }
 
 export interface PdfSnapshot extends PdfDocument {
@@ -722,6 +723,8 @@ export interface ProjectConsoleApi {
     get(projectId: string, conversationId: string, query?: string): Promise<ConversationDetail>
   }
   latex: {
+    referenceIndex(projectId: string): Promise<import('./latexIntelligence').LatexCompletionIndex>
+    forwardSync(projectId: string, snapshotId: string, source: import('./latexIntelligence').LatexSourceLocation): Promise<import('./latexIntelligence').LatexPdfLocation>
     readSource(projectId: string, path: string, knownRevision?: string): Promise<LatexSourceFile>
     saveSource(projectId: string, path: string, content: string, expectedContent: string): Promise<LatexSourceSaveResult>
     getWorkspace(projectId: string): Promise<LatexWorkspace>

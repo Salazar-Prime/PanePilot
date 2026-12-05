@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleDotDashed,
+  Crosshair,
   FileText,
   FolderSearch,
   History,
@@ -48,6 +49,8 @@ import {
 import { addShowInFinderAction } from '../lib/monacoFinderAction'
 import type { TerminalFileTarget } from '../lib/terminalFileLinks'
 import { startSettledPolling } from '../lib/settledPolling'
+import { useLatexReferenceIndex } from '../lib/useLatexReferenceIndex'
+import type { LatexSourceLocation } from '@shared/latexIntelligence'
 
 const CodeMirrorLatexEditor = lazy(() => import('./CodeMirrorLatexEditor').then((module) => ({ default: module.CodeMirrorLatexEditor })))
 
@@ -161,6 +164,7 @@ interface Props {
   ): Promise<LatexComment>
   onDeleteComment(commentId: string): Promise<void>
   onOpenFile(target: TerminalFileTarget): void
+  onShowInPdf?(source: LatexSourceLocation): void
 }
 
 interface InlineEditState {
@@ -264,7 +268,8 @@ export function LatexManuscript({
   onDeleteInlineEdit,
   onCreateComment,
   onDeleteComment,
-  onOpenFile
+  onOpenFile,
+  onShowInPdf
 }: Props) {
   const rememberedViewRef = useRef(loadLatexManuscriptView(project.id))
   const pendingViewRestoreRef = useRef(rememberedViewRef.current)
@@ -288,6 +293,7 @@ export function LatexManuscript({
   const [loading, setLoading] = useState(initialSourceRef.current == null)
   const [saving, setSaving] = useState(false)
   const [editorEngine, setEditorEngine] = useState(() => loadLatexEditorEngine(project.id))
+  const references = useLatexReferenceIndex(project.id, visible && editorEngine === 'codemirror')
   const [editorReady, setEditorReady] = useState(0)
   const [sendingInlineEdit, setSendingInlineEdit] = useState(false)
   const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null)
@@ -317,6 +323,7 @@ export function LatexManuscript({
   const sourceReadInFlightRef = useRef(false)
   const sourceRevisionRef = useRef({ path: '', revision: '' })
   const editorRef = useRef<LatexEditorHandle | null>(null)
+  const sourceNavigationRef = useRef<() => Promise<void>>(async () => {})
   const finderActionRef = useRef<{ dispose(): void } | null>(null)
   const graphicHoverRef = useRef<{ dispose(): void } | null>(null)
   const graphicCommandRef = useRef<{ dispose(): void } | null>(null)
@@ -808,6 +815,13 @@ export function LatexManuscript({
     setEditorEngine(engine)
   }
 
+  async function showSourceInPdf() {
+    if (!onShowInPdf || inlineBusy || busyInlineEditId != null || !(await canNavigate())) return
+    const position = editorRef.current?.getSelection()?.getPosition()
+    if (position) onShowInPdf({ path: activeFinderPathRef.current, line: position.lineNumber, column: position.column })
+  }
+  sourceNavigationRef.current = showSourceInPdf
+
   async function selectSection(section: LatexSection | null) {
     if (!(await canNavigate())) return
     setReviewPath(null)
@@ -1051,6 +1065,8 @@ export function LatexManuscript({
     }
 
     inlineEditDisposablesRef.current = [
+      editor.addAction({ id: 'panepilot.latex.show-in-pdf', label: 'Show in PDF',
+        run: () => sourceNavigationRef.current() }),
       editor.onDidChangeCursorSelection(() => {
         scheduleViewMemory()
         captureSelection()
@@ -1574,6 +1590,9 @@ export function LatexManuscript({
             <option value="classic">Classic editor</option>
             <option value="codemirror">LaTeX editor · Preview</option>
           </select>
+          {onShowInPdf && <button className="secondary-button latex-show-in-pdf" aria-label="Show source position in PDF"
+            title="Show the current cursor position in the compiled PDF" disabled={loading || saving || inlineBusy || busyInlineEditId != null}
+            onClick={() => void showSourceInPdf()}><Crosshair size={12} /> Show in PDF</button>}
           {manuscriptLayout.mapHidden && (
             <button
               className="secondary-button latex-layout-button"
@@ -1644,6 +1663,8 @@ export function LatexManuscript({
           }}>Keep my version</button>
         </div>}
         {syncError && <div className="latex-save-error" role="status"><span>{syncError}</span></div>}
+        {editorEngine === 'codemirror' && (references.error || references.index?.warnings.length) ?
+          <div className="latex-reference-warning" role="status">References: {references.error || references.index?.warnings.join(' ')}</div> : null}
 
         {saveError && (
           <div className="latex-save-error" role="alert">
@@ -1694,7 +1715,7 @@ export function LatexManuscript({
             {editorEngine === 'codemirror' ? <Suspense fallback={<div className="latex-editor-loading">Loading LaTeX editor…</div>}>
               <CodeMirrorLatexEditor
                 path={`panepilot-latex/${project.id}/${path}`}
-                value={draft} savedValue={savedContent} readOnly={loading || busyInlineEditId != null}
+                value={draft} savedValue={savedContent} readOnly={loading || busyInlineEditId != null} references={references.index}
                 onChange={(value) => {
                   editVersionRef.current++
                   currentSourceRef.current.draft = value

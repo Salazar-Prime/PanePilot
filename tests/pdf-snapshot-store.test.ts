@@ -107,6 +107,13 @@ describe('immutable PDF snapshots', () => {
     await expect(open(1, 'new', async () => document('B'))).rejects.toThrow('window has closed')
   })
 
+  it('retains build identity with a snapshot and rejects a cross-project SyncTeX read', async () => {
+    const syncIdentity = { projectId: 'paper', pdfHash: 'hash', sidecarHash: 'sidecar' }
+    const snapshot = await open(1, 'paper\0main.pdf', async () => ({ ...document('A'), syncIdentity }))
+    expect((await store.read(1, snapshot.snapshotId, 'paper\0main.pdf')).syncIdentity).toEqual(syncIdentity)
+    await expect(store.read(1, snapshot.snapshotId, 'other\0main.pdf')).rejects.toThrow('another project')
+  })
+
   it('does not cache an individual PDF larger than the hot byte budget', async () => {
     const snapshot = await open(1, 'large', async () => document('A', 1024))
     expect(store.stats().hotBytes).toBe(0)

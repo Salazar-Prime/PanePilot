@@ -60,6 +60,7 @@ import { HistoryPanel } from './HistoryPanel'
 import { LatexAgentPane } from './LatexAgentPane'
 import { LatexChatLauncher } from './LatexChatLauncher'
 import { LatexManuscript } from './LatexManuscript'
+import type { LatexSourceRequest } from '@shared/latexIntelligence'
 import { NotesPanel } from './NotesPanel'
 import { StatusWorkspaceNav } from './StatusWorkspaceNav'
 import {
@@ -127,6 +128,10 @@ export function LatexProjectWorkspace({
     () => latexWorkspaceCache.get(project.id) ?? null
   )
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null)
+  const [sourceRequest, setSourceRequest] = useState<LatexSourceRequest | null>(null)
+  const sourceRequestCounter = useRef(0)
+  const sourceRequestHandled = useCallback((id: number) => setSourceRequest((current) => current?.id === id ? null : current), [])
+  useEffect(() => { setSourceRequest(null) }, [project.id])
   const [showLauncher, setShowLauncher] = useState(false)
   const [filesInitialPath, setFilesInitialPath] = useState('.')
   const [openFileRequest, setOpenFileRequest] =
@@ -214,6 +219,7 @@ export function LatexProjectWorkspace({
   }, [project.id])
 
   function selectWorkspaceTab(nextTab: WorkspaceTab) {
+    if (nextTab !== 'pdf') setSourceRequest(null)
     latexWorkspaceTabs.set(project.id, nextTab)
     if (nextTab === 'pdf') {
       openedPdfProjects.add(project.id)
@@ -799,6 +805,10 @@ export function LatexProjectWorkspace({
               onCreateComment={createComment}
               onDeleteComment={deleteComment}
               onOpenFile={openFile}
+              onShowInPdf={(source) => {
+                setSourceRequest({ ...source, id: ++sourceRequestCounter.current })
+                selectWorkspaceTab('pdf')
+              }}
             />
           </div>
           {pdfOpened && (
@@ -821,6 +831,9 @@ export function LatexProjectWorkspace({
                   projectId={project.id}
                   mainFile={workspace.details.mainFile}
                   local={project.connectionId === 'local'}
+                  sourceRequest={sourceRequest}
+                  onSourceRequestHandled={sourceRequestHandled}
+                  visible={workspaceActive && tab === 'pdf'}
                 />
               </Suspense>
             </div>

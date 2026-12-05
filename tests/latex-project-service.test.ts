@@ -138,6 +138,7 @@ describe('LaTeX project paths', () => {
       '-interaction=nonstopmode',
       '-file-line-error',
       '-halt-on-error',
+      '-synctex=1',
       '-cd',
       '/srv/papers/draft/main.tex'
     ])

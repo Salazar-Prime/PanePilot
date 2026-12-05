@@ -69,6 +69,26 @@ if (!process.versions.electron) {
       await evaluate(`Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});window.confirm=()=>true;document.dispatchEvent(new Event('visibilitychange'))`)
       await engine('codemirror')
       await wait('window.fixture.text().includes("This sentence is too long.")')
+      await evaluate(`window.fixture.select(${JSON.stringify(String.raw`f(x) = \frac{x^2}{1+x}`)})`)
+      assert.equal(await evaluate(`window.fixture.previewMath()`), true, 'The math preview shortcut is handled by the editor')
+      await wait('!!document.querySelector(".latex-math-preview .katex")')
+      assert.ok(await evaluate('!!document.querySelector(".latex-math-preview math")'), 'Math previews include accessible MathML')
+      if (process.env.PANEPILOT_LATEX_MATH_SCREENSHOT) {
+        await evaluate('document.fonts.ready')
+        await writeFile(process.env.PANEPILOT_LATEX_MATH_SCREENSHOT, (await window.webContents.capturePage()).toPNG())
+      }
+      await evaluate('window.fixture.escape()')
+      await wait('!document.querySelector(".latex-math-preview")')
+      await evaluate(`window.fixture.formula(${JSON.stringify(String.raw`\href{https://blocked.example/}{x}+\includegraphics{https://blocked.example/x.png}`)})`)
+      await wait('!!document.querySelector(".latex-math-preview")')
+      assert.equal(await evaluate('!!document.querySelector(".latex-math-preview img,.latex-math-preview a,.latex-math-preview iframe")'), false, 'Math cannot load images, create links or embed content')
+      await evaluate('window.fixture.escape()')
+      await evaluate(`window.fixture.complete(${JSON.stringify(String.raw`\cite{project`)})`)
+      await wait('window.fixture.completions().some(item=>item.label==="project2026")')
+      assert.ok(await evaluate('window.fixture.completions().find(item=>item.label==="project2026").info.includes("Project-wide bibliography")'))
+      await evaluate(`window.fixture.complete(${JSON.stringify(String.raw`\ref{sec:other`)})`)
+      await wait('window.fixture.completions().some(item=>item.label==="sec:other")')
+      await evaluate('window.fixture.closeCompletion()')
       await evaluate('window.originalEditor=window.fixture.view().dom')
       await instruction()
       assert.equal(await evaluate('document.querySelector(".latex-editor-engine").disabled'), true)
@@ -94,6 +114,10 @@ if (!process.versions.electron) {
       await evaluate(`window.fixture.view().contentDOM.dispatchEvent(new KeyboardEvent('keydown',{key:'z',code:'KeyZ',metaKey:true,bubbles:true,cancelable:true}))`)
       await wait('!window.fixture.text().includes("UNDO_MARKER")')
       await wait('!document.querySelector(".latex-unsaved")')
+      await evaluate(`window.fixture.select('This sentence is too long.')`)
+      await evaluate('document.querySelector(".latex-show-in-pdf").click()')
+      await wait('!!window.fixture.pdfRequest()')
+      assert.equal(await evaluate('window.fixture.pdfRequest().path'), 'main.tex')
 
       await evaluate(`window.fixture.select('This sentence is too long.')`)
       await wait('!!document.querySelector(".latex-comment-chip")')
@@ -162,7 +186,7 @@ if (!process.versions.electron) {
         await delay(200)
         await writeFile(process.env.PANEPILOT_LATEX_EDITOR_SCREENSHOT, (await window.webContents.capturePage()).toPNG())
       }
-      console.log('LaTeX editor preview passed: real selection/AI replacement/rollback, concurrent and overlapping typing, autosave, undo, scrolling proof notes, external refresh, view retention, Classic fallback, local/SSH-shaped IPC and shared document ownership. AI replies and file IPC are synthetic; no real agents or remote machines were invoked.')
+      console.log('LaTeX editor preview passed: safe math/MathML with bundled fonts, project citations/labels, source-navigation request, selection/AI replacement/rollback, concurrent and overlapping typing, autosave, undo, proof notes, external refresh, view retention, Classic fallback and shared document ownership. AI replies, reference index and file IPC are synthetic; no real agents or remote machines were invoked.')
       app.exit(0)
     } catch (error) { console.error(error); console.error(errors); app.exit(1) }
   })
@@ -184,15 +208,22 @@ Let $f(x) = \frac{x^2}{1+x}$ describe the response.
   return `
 import React,{useState}from'react';import{createRoot}from'react-dom/client';
 import{EditorView}from'@codemirror/view';
+import{startCompletion,closeCompletion,currentCompletions}from'@codemirror/autocomplete';
 import{LatexManuscript}from'../src/renderer/src/components/LatexManuscript';
 import{CodeMirrorLatexEditor}from'../src/renderer/src/components/CodeMirrorLatexEditor';
 import{monaco}from'../src/renderer/src/lib/monaco';
 import{loadLatexManuscriptView}from'../src/renderer/src/lib/latexViewMemory';
-const initial=${JSON.stringify(source)};const sources=new Map();let job=null,projectId='local',patch=()=>{},sharedPatch=()=>{},histories=[],comments=[];
+const initial=${JSON.stringify(source)};const sources=new Map();let job=null,projectId='local',patch=()=>{},sharedPatch=()=>{},histories=[],comments=[],pdfRequest=null;
 const saved=()=>sources.get(projectId)??initial;
 const position=(source,line,column)=>source.split('\\n').slice(0,line-1).reduce((sum,line)=>sum+line.length+1,0)+column-1;
 const view=()=>EditorView.findFromDOM(document.querySelector('.cm-editor'));
 window.fixture={view,text:()=>view().state.doc.toString(),saved,pending:()=>job,currentProject:()=>projectId,memory:()=>loadLatexManuscriptView(projectId),classic:()=>monaco.editor.getEditors()[0],
+ pdfRequest:()=>pdfRequest,
+ previewMath(){view().focus();const event=new KeyboardEvent('keydown',{key:'M',code:'KeyM',keyCode:77,metaKey:true,shiftKey:true,bubbles:true,cancelable:true});view().contentDOM.dispatchEvent(event);return event.defaultPrevented},
+ formula(text){const at=view().state.doc.length;view().dispatch({changes:{from:at,insert:'\\n$'+text+'$'},selection:{anchor:at+3}});this.previewMath()},
+ escape(){view().contentDOM.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))},
+ complete(text){closeCompletion(view());const at=view().state.doc.length;view().dispatch({changes:{from:at,insert:'\\n'+text},selection:{anchor:at+text.length+1}});startCompletion(view())},
+ completions:()=>currentCompletions(view().state),closeCompletion:()=>closeCompletion(view()),
  select(text){const at=view().state.doc.toString().indexOf(text);if(at<0)throw Error('Selection not found');view().dispatch({selection:{anchor:at,head:at+text.length},effects:EditorView.scrollIntoView(at)})},
  insert(at,text){view().dispatch({changes:{from:at,insert:text},selection:{anchor:at+text.length}})},
  replaceSelection(text){const selection=view().state.selection.main;view().dispatch({changes:{from:selection.from,to:selection.to,insert:text},selection:{anchor:selection.from+text.length}})},
@@ -205,7 +236,7 @@ window.fixture={view,text:()=>view().state.doc.toString(),saved,pending:()=>job,
  sharedSource(){return monaco.editor.getModel(monaco.Uri.parse('panepilot-latex/shared-fixture/main.tex')).getValue()},
  sharedModelDisposed(){return monaco.editor.getModel(monaco.Uri.parse('panepilot-latex/shared-fixture/main.tex'))?.isDisposed()??true}
 };
-window.projectConsole={latex:{readSource:async(id,path,revision)=>({path,revision:String(sources.get(id)??initial),content:revision===(sources.get(id)??initial)?null:sources.get(id)??initial}),
+window.projectConsole={latex:{referenceIndex:async()=>({citations:[{key:'project2026',title:'Project-wide bibliography',author:'A. Writer',year:'2026',path:'refs/library.bib'}],labels:[{key:'sec:other',path:'chapters/other.tex'}],files:3,truncated:false,warnings:[]}),readSource:async(id,path,revision)=>({path,revision:String(sources.get(id)??initial),content:revision===(sources.get(id)??initial)?null:sources.get(id)??initial}),
 saveSource:async(id,path,content,expected)=>{const before=sources.get(id)??initial;if(before!==expected&&before!==content)return{saved:false,file:{path,revision:before,content:before}};sources.set(id,content);return{saved:true,file:{path,revision:content,content}}}},files:{preview:async(id,path)=>({path,content:sources.get(id)??initial,binary:false,truncated:false}),showInFolder:async()=>{}},system:{}};
 const sharedInitial=${JSON.stringify('Initial shared source\r\nSecond source line')};
 function Shared(){const[state,setState]=useState({first:true,second:false,a:sharedInitial,b:sharedInitial});sharedPatch=update=>setState(current=>({...current,...update}));return <div className="shared-panes">{state.first&&<div><CodeMirrorLatexEditor path="panepilot-latex/shared-fixture/main.tex" value={state.a} savedValue={sharedInitial} readOnly={false} onChange={a=>setState(current=>({...current,a}))} onMount={()=>{}} graphicPreview={async()=>null} openGraphic={()=>{}}/></div>}{state.second&&<div><CodeMirrorLatexEditor path="panepilot-latex/shared-fixture/main.tex" value={state.b} savedValue={sharedInitial} readOnly={false} onChange={b=>setState(current=>({...current,b}))} onMount={()=>{}} graphicPreview={async()=>null} openGraphic={()=>{}}/></div>}</div>}
@@ -213,7 +244,7 @@ function App(){const[state,setState]=useState({project:'local',visible:true,nonc
 const details={projectId:id,mainFile:'main.tex',contextFolder:'context',overleafUrl:null,compiler:'auto'};
 const workspace={details,contextAvailable:true,sections:[{id:'intro',projectId:id,title:'Introduction',level:2,sourceFile:'main.tex',startLine:3,endLine:160,ordinal:0}]};
 return state.shared?<Shared/>:<div className="fixture-workspace" style={{display:state.visible?'block':'none'}}><LatexManuscript key={id+state.nonce} visible={state.visible} project={{id,name:'Editor preview',type:'latex',connectionId:id==='remote'?'ssh:fixture-only':'local',folder:'/fixture',latex:details}} workspace={workspace} inlineEdits={state.histories} comments={comments} inlineRunning={false} selectedSectionId={state.section} chatCounts={new Map()} changes={null} onSelectSection={section=>patch({section})} onOpenContext={()=>{}} onClearChanges={async()=>{}} onWorkspaceRefresh={async()=>{}} onOpenFile={()=>{}}
-onInlineEdit={(selection,instruction)=>new Promise(resolve=>{job={project:id,selection,instruction,resolve}})}
+onShowInPdf={request=>{pdfRequest=request}} onInlineEdit={(selection,instruction)=>new Promise(resolve=>{job={project:id,selection,instruction,resolve}})}
 onRollbackInlineEdit={async(editId)=>{const edit=histories.find(edit=>edit.id===editId);const value=sources.get(id);const at=value.indexOf(edit.replacementText);if(at<0||value.indexOf(edit.replacementText,at+1)>=0)throw Error('Cannot safely locate replacement');sources.set(id,value.slice(0,at)+edit.originalText+value.slice(at+edit.replacementText.length));edit.status='rolled-back';patch({histories:[...histories]});return edit}}
 onDeleteInlineEdit={async(editId)=>{histories=histories.filter(edit=>edit.id!==editId);patch({histories:[...histories]})}}
 onCreateComment={async(selection,body)=>{const comment={...selection,id:'comment',projectId:id,selectedText:selection.text,body,prefixContext:'',suffixContext:'',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};comments=[...comments,comment];patch({});return comment}} onDeleteComment={async()=>{comments=[];patch({})}}/></div>}

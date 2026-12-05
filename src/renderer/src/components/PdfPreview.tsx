@@ -36,6 +36,7 @@ import {
   type LatexPdfViewMemory
 } from '../lib/latexViewMemory'
 import { loadPdfPageSize, savePdfPageSize } from '../lib/pdfPageLayout'
+import type { LatexPdfLocation, LatexSourceRequest } from '@shared/latexIntelligence'
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 
@@ -51,6 +52,9 @@ interface PdfPreviewProps {
   path: string
   kind: 'file' | 'latex'
   local: boolean
+  sourceRequest?: LatexSourceRequest | null
+  onSourceRequestHandled?(id: number): void
+  visible?: boolean
 }
 
 interface LatexPdfPageProps {
@@ -61,6 +65,8 @@ interface LatexPdfPageProps {
   pageNumber: number
   scrollRoot: HTMLDivElement | null
   zoom: number
+  sourceMarker?: (LatexPdfLocation & { id: number }) | null
+  onSourceMarkerReady?(id: number, page: number, y: number): void
 }
 
 function decodeBase64(value: string): Uint8Array {
@@ -85,7 +91,9 @@ function LatexPdfPage({
   pdf,
   pageNumber,
   scrollRoot,
-  zoom
+  zoom,
+  sourceMarker,
+  onSourceMarkerReady
 }: LatexPdfPageProps) {
   const shellRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -96,6 +104,25 @@ function LatexPdfPage({
     height: DEFAULT_PAGE_HEIGHT
   })
   const sizeRef = useRef(size)
+  const [marker, setMarker] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
+  useEffect(() => {
+    if (!sourceMarker || sourceMarker.page !== pageNumber) { setMarker(null); return }
+    let canceled = false
+    void pdf.getPage(pageNumber).then((page) => {
+      if (canceled) return
+      const viewport = page.getViewport({ scale: 1 })
+      const [left, top, right, bottom] = viewport.convertToViewportRectangle([
+        sourceMarker.x, page.view[3] - sourceMarker.y - sourceMarker.height,
+        sourceMarker.x + sourceMarker.width, page.view[3] - sourceMarker.y
+      ])
+      const x = Math.max(0, Math.min(viewport.width - 8, Math.min(left, right)))
+      const y = Math.max(0, Math.min(viewport.height - 8, Math.min(top, bottom)))
+      setMarker({ x, y, width: Math.max(8, Math.min(viewport.width - x, Math.abs(right - left))),
+        height: Math.max(8, Math.min(viewport.height - y, Math.abs(bottom - top))) })
+      onSourceMarkerReady?.(sourceMarker.id, pageNumber, y)
+    }).catch(() => { /* Rendering reports page failures independently. */ })
+    return () => { canceled = true }
+  }, [pdf, pageNumber, sourceMarker, onSourceMarkerReady])
   useLayoutEffect(afterLayoutChange, [afterLayoutChange, size.width, size.height])
 
   useEffect(() => {
@@ -195,6 +222,8 @@ function LatexPdfPage({
         </div>
       )}
       <canvas ref={canvasRef} />
+      {marker && <div className="latex-pdf-source-marker" aria-label="Source location in PDF"
+        style={{ left: marker.x * zoom, top: marker.y * zoom, width: marker.width * zoom, height: marker.height * zoom }} />}
     </div>
   )
 }
@@ -203,7 +232,10 @@ export function PdfPreview({
   projectId,
   path: expectedPath,
   kind,
-  local
+  local,
+  sourceRequest,
+  onSourceRequestHandled,
+  visible = true
 }: PdfPreviewProps) {
   const isFile = kind === 'file'
   const viewKey = isFile ? JSON.stringify(['files', projectId, expectedPath]) : projectId
@@ -236,6 +268,11 @@ export function PdfPreview({
   const [printing, setPrinting] = useState(false)
   const [error, setError] = useState('')
   const [autoCompileError, setAutoCompileError] = useState('')
+  const [syncError, setSyncError] = useState('')
+  const [syncing, setSyncing] = useState(false)
+  const [sourceMarker, setSourceMarker] = useState<(LatexPdfLocation & { id: number }) | null>(null)
+  const sourceMarkerRef = useRef(sourceMarker)
+  sourceMarkerRef.current = sourceMarker
   const scrollRootRef = useRef(scrollRoot)
   const pageElementsRef = useRef<HTMLElement[]>([])
   const zoomRef = useRef(zoom)
@@ -543,6 +580,58 @@ export function PdfPreview({
     setAutoCompileError('')
   }
 
+  useEffect(() => {
+    if (isFile || !sourceRequest || !visible || loading) {
+      setSyncing(false)
+      if (sourceRequest && !visible) onSourceRequestHandled?.(sourceRequest.id)
+      return
+    }
+    let canceled = false
+    const id = sourceRequest.id
+    const snapshotId = snapshotIdRef.current
+    setSourceMarker(null); setSyncError('')
+    if (!snapshotId || !pdf) {
+      setSyncError('Recompile the PDF to enable source navigation.')
+      onSourceRequestHandled?.(id)
+      return
+    }
+    setSyncing(true)
+    void (async () => {
+      try {
+        if (typeof window.projectConsole.latex.forwardSync !== 'function') throw Error('Restart PanePilot to load source-to-PDF navigation.')
+        const target = await window.projectConsole.latex.forwardSync(projectId, snapshotId, sourceRequest)
+        if (canceled || snapshotId !== snapshotIdRef.current) return
+        if (target.page < 1 || target.page > pdf.numPages) throw Error('The SyncTeX page is not in this PDF. Recompile and try again.')
+        setSourceMarker({ ...target, id })
+      } catch (caught) {
+        if (!canceled) setSyncError(caught instanceof Error ? caught.message : String(caught))
+      } finally {
+        if (!canceled) { setSyncing(false); onSourceRequestHandled?.(id) }
+      }
+    })()
+    return () => { canceled = true }
+  }, [sourceRequest, visible, loading, pdf, projectId, isFile, onSourceRequestHandled])
+
+  useLayoutEffect(() => { setSourceMarker(null); setSyncError('') }, [pdf])
+
+  useEffect(() => {
+    if (!sourceMarker) return
+    const timer = window.setTimeout(() => setSourceMarker(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [sourceMarker])
+
+  const sourceMarkerReady = useCallback((id: number, pageNumber: number, y: number) => {
+    if (sourceMarkerRef.current?.id !== id) return
+    const root = scrollRootRef.current
+    const page = root?.querySelector<HTMLElement>(`[data-pdf-page="${pageNumber}"]`)
+    if (!root?.clientHeight || !page) return
+    pendingAnchorRef.current = null
+    root.scrollTop += page.getBoundingClientRect().top - root.getBoundingClientRect().top + y * zoomRef.current - root.clientHeight * 0.35
+    pageNumberRef.current = pageNumber
+    setPageNumber(pageNumber)
+    latestViewRef.current = currentView()
+  }, [currentView])
+
   async function showInFinder() {
     if (!metadata) return
     setError('')
@@ -752,9 +841,10 @@ export function PdfPreview({
           </button>
         </div>
       </header>
-      {(error || autoCompileError) && (
+      {syncing && <div className="latex-pdf-sync-status" role="status">Locating source in PDF…</div>}
+      {(error || autoCompileError || syncError) && (
         <div className="latex-pdf-inline-error">
-          {error || autoCompileError}
+          {error || autoCompileError || syncError}
         </div>
       )}
       <div className="latex-pdf-pasteboard" ref={setScrollRoot}>
@@ -769,6 +859,8 @@ export function PdfPreview({
               pageNumber={index + 1}
               scrollRoot={scrollRoot}
               zoom={zoom}
+              sourceMarker={sourceMarker?.page === index + 1 ? sourceMarker : null}
+              onSourceMarkerReady={sourceMarkerReady}
             />
           ))}
         </div>

@@ -266,6 +266,8 @@ const api: ProjectConsoleApi = {
       ipcRenderer.invoke('conversations:get', projectId, conversationId, query)
   },
   latex: {
+    referenceIndex: (projectId) => ipcRenderer.invoke('latex:reference-index', projectId),
+    forwardSync: (projectId, snapshotId, source) => ipcRenderer.invoke('latex:forward-sync', projectId, snapshotId, source),
     readSource: (projectId, path, knownRevision) => ipcRenderer.invoke('latex:read-source', projectId, path, knownRevision),
     saveSource: (projectId, path, content, expectedContent) => ipcRenderer.invoke('latex:save-source', projectId, path, content, expectedContent),
     getWorkspace: (projectId: string) =>

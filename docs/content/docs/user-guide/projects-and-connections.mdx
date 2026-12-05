@@ -81,10 +81,37 @@ it does not modify project files or change another computer's preference.
 
 The preview uses CodeMirror 6 with TeX highlighting, command completion, linked
 environment snippets, environment folding, bracket matching, and search.
-Reference suggestions come from `\label` entries in the current file; citation
-suggestions currently come from its `\bibitem` entries, not a project-wide `.bib`
-index. It does not yet offer Overleaf's visual editor, math hover rendering, or
-source-to-PDF synchronization.
+Reference suggestions include project `\label` entries. Citation suggestions come
+from project `.bib` files and `\bibitem` entries, with title, author, year, and file
+metadata. Multiple citation keys and optional citation arguments are supported.
+The visible preview refreshes its bounded project index in the background every
+30 seconds; it keeps the last result if a read fails and reports partial scans.
+Hidden folders and symlinks are excluded, and references outside the project are
+not indexed. Current-file label and `\bibitem` suggestions also use your live draft.
+
+Hover over `$…$`, `$$…$$`, `\(…\)`, `\[…\]`, or an equation/align environment to
+see a rendered math preview. **Command/Control + Shift + M** or the editor's
+**Preview math at cursor** context action opens it from the keyboard; Escape
+closes it. Math rendering and fonts are bundled locally, with no preview service
+or upload. This is a bounded KaTeX preview, not a full TeX compilation: document
+packages and custom preamble macros are not loaded. Unsupported expressions
+show an explanation; the compiled PDF remains authoritative.
+
+To jump from source to output, place the cursor in typeset text or an equation
+and click **Show in PDF**, or use the editor context menu. PanePilot first saves
+pending source changes, opens the existing PDF tab, and highlights the typeset
+location for five seconds without changing zoom or recreating the writing chat.
+It never compiles or reloads a newer PDF merely to navigate.
+
+Run **Recompile** once to generate SyncTeX data (`-synctex=1`). The `synctex`
+command must be installed on the project machine, locally or over SSH. Navigation
+is tied to the displayed PDF snapshot and its captured SyncTeX sidecar. If the
+build, sidecar, or selected source is out of date, recompile and try again. Only
+project-contained `.tex` locations can be queried. Queries run against restricted
+temporary copies so the SyncTeX tool cannot remove competing project sidecars;
+those copies are cleaned up on success or failure. A forced process termination
+can leave temporary files for operating-system cleanup. PDF-to-source navigation
+and Overleaf's visual editor are not included.
 
 The existing Document Map, section chats, PDF tab, image hover previews, and
 scrolling margin comments remain available. Select source text and choose **Edit**

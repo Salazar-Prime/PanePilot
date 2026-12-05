@@ -436,3 +436,5 @@
 .file-pdf-preview .latex-pdf-pasteboard {
   padding: 28px 34px;
 }
+.latex-pdf-sync-status { flex: 0 0 auto; padding: 6px 12px; font-size: 10px; color: #bbae91; background: #181712; }
+.latex-pdf-source-marker { position: absolute; pointer-events: none; background: #e5b84d38; outline: 2px solid #bd9028; border-radius: 3px; z-index: 2; }

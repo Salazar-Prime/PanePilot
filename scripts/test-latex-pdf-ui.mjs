@@ -27,6 +27,7 @@ if (!process.versions.electron) {
       }}] })
     await writeFile(join(temp, 'preload.cjs'), `const {contextBridge,ipcRenderer}=require('electron');
       contextBridge.exposeInMainWorld('projectConsole',{latex:{
+        forwardSync:(project,snapshot,source)=>ipcRenderer.invoke('pdf:sync',project,snapshot,source),
         getPdfSnapshot:(id,path)=>ipcRenderer.invoke('pdf:open',id,path),
         compilePdfSnapshot:(id)=>ipcRenderer.invoke('pdf:compile',id),
         readPdfSnapshot:(id)=>ipcRenderer.invoke('pdf:read',id),
@@ -65,6 +66,12 @@ if (!process.versions.electron) {
   ipcMain.handle('pdf:compile', (_e, id) => snapshots.acquire(1, id, async () => load(id), true))
   ipcMain.handle('pdf:accept', (_e, id) => snapshots.accept(1, id))
   ipcMain.handle('pdf:read', (_e, id) => snapshots.read(1, id))
+  ipcMain.handle('pdf:sync', async (_e, project, snapshotId, source) => {
+    await snapshots.read(1, snapshotId, project)
+    if (source.path === 'slow.tex') await delay(180)
+    if (source.path === 'stale.tex') throw new Error('Recompile the PDF to update source navigation.')
+    return {page:source.line,x:40,y:160,width:230,height:16}
+  })
   ipcMain.handle('pdf:release', (_e, id) => snapshots.release(1, id))
   ipcMain.handle('pdf:print', (_e, document) => { prints.push(JSON.parse(Buffer.from(document.dataBase64, 'base64').toString('utf8').split('\n')[0].slice(5)).marker) })
   ipcMain.handle('pdf:file-open', (_e, id, path, refresh) => snapshots.acquire(1, `files:${id}:${path}`, async () => ({ ...load(`${id}:${path}`), path }), refresh))
@@ -170,6 +177,23 @@ if (!process.versions.electron) {
       await evaluate(`document.querySelector('.latex-pdf-print-button').click()`)
       await waitFor(`!document.querySelector('.latex-pdf-print-button').disabled`)
       assert.equal(prints.at(-1), 'cold-original-0')
+      await evaluate(`window.fixtureApi.configure('sync-project',4,'sync-preview')`)
+      await evaluate(`window.showPanes([{key:'sync',project:'sync-project'}])`)
+      await waitFor(`document.querySelectorAll('[data-pdf-page]').length===4 && window.pdfStats.lastDocument==='sync-preview'`)
+      const syncDiskReads = (await evaluate('window.fixtureApi.stats()')).diskReads
+      await evaluate(`window.showPanes([{key:'sync',project:'sync-project',sourceRequest:{id:1,path:'main.tex',line:3,column:2}}])`)
+      await waitFor(`!!document.querySelector('[data-pdf-page="3"] [aria-label="Source location in PDF"]') && document.querySelector('input[type=number]').value==='3'`)
+      assert.equal((await evaluate('window.fixtureApi.stats()')).diskReads, syncDiskReads, 'Source navigation does not reload or compile the document')
+      await evaluate(`window.showPanes([{key:'sync',project:'sync-project',sourceRequest:{id:2,path:'stale.tex',line:2,column:1}}])`)
+      await waitFor(`document.querySelector('.latex-pdf-inline-error')?.textContent.includes('Recompile')`)
+      assert.equal(await evaluate(`!!document.querySelector('[aria-label="Source location in PDF"]')`), false)
+      await evaluate(`window.showPanes([{key:'sync',project:'sync-project',sourceRequest:{id:3,path:'slow.tex',line:1,column:1}}])`)
+      await delay(30)
+      await evaluate(`window.showPanes([{key:'sync',project:'sync-project',sourceRequest:{id:4,path:'main.tex',line:4,column:1}}])`)
+      await waitFor(`!!document.querySelector('[data-pdf-page="4"] [aria-label="Source location in PDF"]')`)
+      await delay(220)
+      assert.equal(await evaluate(`document.querySelector('input[type=number]').value`), '4', 'A late older SyncTeX reply cannot steal navigation')
+
       // The same reader supports ordinary project PDFs, without compiler controls.
       await evaluate(`window.fixtureApi.configure('files:paper.pdf',8,'file-original')`)
       await evaluate(`window.showFiles('files','paper.pdf')`)
@@ -216,7 +240,7 @@ function pdfStub() {
     const spec=JSON.parse(new TextDecoder().decode(data).split('\\n')[0].slice(5));const stats=window.pdfStats;
     if(spec.marker==='bad-pdf')return{promise:Promise.reject(new Error('Malformed fixture PDF')),destroy:async()=>{stats.failedTasksDestroyed++}};
     stats.documentsCreated++;stats.lastDocument=spec.marker;return {promise:Promise.resolve({numPages:spec.pages,
-      getPage:async(n)=>{stats.getPageCalls++;return {getViewport:({scale})=>({width:(n%4===0?792:612)*scale,height:(n%4===0?612:792)*scale*(spec.compact?0.8:1)}),render:()=>({promise:Promise.resolve(),cancel(){}})}},
+      getPage:async(n)=>{stats.getPageCalls++;const width=n%4===0?792:612,height=(n%4===0?612:792)*(spec.compact?0.8:1);return {view:[0,0,width,height],getViewport:({scale})=>({width:width*scale,height:height*scale,convertToViewportRectangle:r=>[r[0]*scale,(height-r[1])*scale,r[2]*scale,(height-r[3])*scale]}),render:()=>({promise:Promise.resolve(),cancel(){}})}},
       destroy:async()=>{stats.documentsDestroyed++}})}}`
 }
 function fixture() {
@@ -226,5 +250,5 @@ function fixture() {
     window.evictGeometry=()=>{for(let n=0;n<4097;n++)savePdfPageSize('evict',n,{width:612,height:792})};
     window.showFiles=(id,path)=>root.render(<PdfPreview key={id+':'+path} projectId={id} path={path} kind='file' local/>);
     window.readView=()=>{const root=document.querySelector('.latex-pdf-pasteboard');const page=Number(document.querySelector('input[type=number]').value);const element=root.querySelector('[data-pdf-page=\"'+page+'\"]');return {page,scrollTop:root.scrollTop,offset:root.getBoundingClientRect().top-element.getBoundingClientRect().top}};
-    window.showPanes=(panes)=>root.render(<>{panes.map(p=><div className='pane' key={p.key} data-pane={p.key}><LatexPdfPreview projectId={p.project} mainFile='main.tex' local/></div>)}</>);`
+    window.showPanes=(panes)=>root.render(<>{panes.map(p=><div className='pane' key={p.key} data-pane={p.key}><LatexPdfPreview projectId={p.project} mainFile='main.tex' local sourceRequest={p.sourceRequest}/></div>)}</>);`
 }

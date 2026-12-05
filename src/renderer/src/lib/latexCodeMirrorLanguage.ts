@@ -2,6 +2,7 @@ import { StreamLanguage, HighlightStyle, syntaxHighlighting, foldService } from 
 import { stex } from '@codemirror/legacy-modes/mode/stex'
 import { tags } from '@lezer/highlight'
 import { snippetCompletion, type CompletionContext, type Completion } from '@codemirror/autocomplete'
+import { sourceReferences, type LatexCompletionIndex } from '../../../shared/latexIntelligence'
 
 // MIT CodeMirror TeX mode, with PanePilot-authored completion/folding. No
 // Overleaf parser, grammar, app code, cloud APIs, or paid features are bundled.
@@ -32,21 +33,27 @@ const environments = ['equation', 'equation*', 'align', 'align*', 'gather', 'fig
   'table', 'tabular', 'itemize', 'enumerate', 'description', 'abstract', 'proof',
   'theorem', 'lemma', 'verbatim', 'center', 'minipage']
 
-export function latexCodeMirrorCompletions(context: CompletionContext) {
-  const argument = context.matchBefore(/\\(?:begin|end|ref|eqref|autoref|[a-zA-Z]*cite[a-zA-Z]*)\{[^{}\n]*$/)
+export function latexCodeMirrorCompletions(context: CompletionContext, getIndex: () => LatexCompletionIndex | undefined = () => undefined) {
+  const index = getIndex()
+  const argument = context.matchBefore(/\\(?:begin|end|ref|eqref|autoref|pageref|cref|Cref|[a-zA-Z]*cite[a-zA-Z]*)\*?(?:\[[^\]\n]*\]){0,2}\{[^{}\n]*$/)
   if (argument) {
     const command = /^\\([a-zA-Z]+)/.exec(argument.text)![1]
-    const from = argument.from + argument.text.indexOf('{') + 1
+    const lastComma = argument.text.lastIndexOf(',')
+    const start = Math.max(argument.text.indexOf('{'), lastComma) + 1
+    const from = argument.from + start + (/^\s*/.exec(argument.text.slice(start))?.[0].length ?? 0)
     let options: Completion[] = []
     if (command === 'begin' || command === 'end') options = environments.map((label) => ({ label, type: 'type' }))
     else {
-      const source = context.state.doc.toString()
-      const keys = command.includes('cite')
-        ? [...source.matchAll(/\\bibitem(?:\[[^\]]*\])?\{([^}]+)\}/g)].map((match) => match[1])
-        : [...source.matchAll(/\\label\{([^}]+)\}/g)].map((match) => match[1])
-      options = [...new Set(keys)].slice(0, 1000).map((label) => ({ label, type: 'constant' }))
+      const source = sourceReferences(context.state.doc.toString(), 'Current file')
+      const items: Array<{ key: string; path: string; title?: string; author?: string; year?: string }> = command.toLowerCase().includes('cite')
+        ? [...(index?.citations ?? []), ...source.citations]
+        : [...source.labels, ...(index?.labels ?? [])]
+      const unique = new Map(items.map((item) => [item.key, item]))
+      options = [...unique.values()].slice(0, 5000).map((item) => ({ label: item.key, type: 'constant',
+        detail: 'year' in item ? [item.year, item.author].filter(Boolean).join(' · ').slice(0, 90) : item.path,
+        info: 'title' in item ? [item.title, item.author, item.year, item.path].filter(Boolean).join('\n') : item.path }))
     }
-    return { from, options, validFor: /^[\w:*.,-]*$/ }
+    return { from, options, validFor: (text: string) => index === getIndex() && /^[\w:*.\/-]*$/.test(text) }
   }
   const command = context.matchBefore(/\\[a-zA-Z]*$/)
   if (!command) return null

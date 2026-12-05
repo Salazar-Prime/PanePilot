@@ -55,4 +55,16 @@ outer
     const unfinished = state(String.raw`\begin{figure}` + '\nNo end')
     expect(foldable(unfinished, 0, unfinished.doc.line(1).to)).toBeNull()
   })
+
+  it('suggests project bibliography metadata after commas and optional citation arguments', () => {
+    const index = { citations: [{key:'smith2026',title:'Research result',author:'A. Smith',year:'2026',path:'refs/all.bib'}],
+      labels: [{key:'sec:remote',path:'parts/other.tex'}],files:2,truncated:false,warnings:[] }
+    const doc = String.raw`See \parencite[chap. 2, p. 4]{oldkey, smi`
+    const result = latexCodeMirrorCompletions(new CompletionContext(state(doc), doc.length, true), () => index)!
+    expect(result.from).toBe(doc.indexOf('smi'))
+    expect(result.options[0]).toMatchObject({label:'smith2026',detail:'2026 · A. Smith'})
+    expect(result.options[0].info).toContain('Research result')
+    const reference = String.raw`See \ref{sec:`
+    expect(latexCodeMirrorCompletions(new CompletionContext(state(reference), reference.length, true), () => index)?.options[0].label).toBe('sec:remote')
+  })
 })

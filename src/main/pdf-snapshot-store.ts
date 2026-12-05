@@ -106,7 +106,8 @@ export class PdfSnapshotStore {
     this.assertActive(owner)
     const snapshot: Snapshot = {
       id, key, file, references: 1, accepted: false, bytes: bytes.byteLength,
-      metadata: { path: document.path, size: bytes.byteLength, modifiedAt: document.modifiedAt }
+      metadata: { path: document.path, size: bytes.byteLength, modifiedAt: document.modifiedAt,
+        ...(document.syncIdentity ? { syncIdentity: document.syncIdentity } : {}) }
     }
     owner.entries.set(id, snapshot)
     this.warm(snapshot, bytes)
@@ -167,10 +168,11 @@ export class PdfSnapshotStore {
     })
   }
 
-  read(ownerId: number, id: string): Promise<LatexPdfSnapshot> {
+  read(ownerId: number, id: string, expectedKey?: string): Promise<LatexPdfSnapshot> {
     const owner = this.owners.get(ownerId)
     const snapshot = owner?.entries.get(id)
     if (!owner || !snapshot || !snapshot.references) return Promise.reject(new Error('The PDF snapshot is no longer open.'))
+    if (expectedKey !== undefined && snapshot.key !== expectedKey) return Promise.reject(new Error('This PDF snapshot belongs to another project or viewer.'))
     // A print request pins its bytes even if the preview concurrently unmounts.
     snapshot.references += 1
     return this.track(owner, async () => {
