@@ -5025,6 +5025,26 @@ select:focus-visible {
   line-height: 1.5;
 }
 
+.latex-editor-engine {
+  max-width: 180px;
+  min-width: 85px;
+  margin-left: auto;
+  padding: 4px 7px;
+  color: #a6afc5;
+  background: #11151e;
+  border: 1px solid #2b3242;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 10px;
+}
+.latex-editor-engine:focus-visible { outline: 2px solid #9aa9ff; outline-offset: 2px; }
+.latex-editor-engine:disabled { opacity: .5; }
+.latex-codemirror-editor { height: 100%; width: 100%; min-width: 0; overflow: hidden; }
+.latex-codemirror-graphic { display: grid; gap: 6px; padding: 10px; max-width: 320px; }
+.latex-codemirror-graphic img { max-width: 290px; max-height: 220px; object-fit: contain; cursor: pointer; }
+.latex-codemirror-graphic button { background: transparent; border: 0; padding: 2px; color: #a8b5ff; font-size: 11px; text-align: left; cursor: pointer; }
+.latex-codemirror-menu { position: fixed; z-index: 10000; min-width: 220px; }
+
 .project-glyph.latex {
   color: #8ad4bd;
   background: #24433c;

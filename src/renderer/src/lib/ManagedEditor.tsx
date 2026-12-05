@@ -5,6 +5,13 @@ import { EditorModelPool } from './editorModelPool'
 
 const models = new EditorModelPool<editor.ITextModel, editor.ICodeEditorViewState>()
 
+// Both editor views share the same document owner, dirty protection and undo
+// model. The CodeMirror prototype does not mount a second Monaco DOM surface.
+export function retainEditorModel(path: string, model: editor.ITextModel, savedValue: string, desiredValue: string, owner: object): void {
+  models.acquire(path, model, savedValue, desiredValue, owner)
+}
+export function releaseEditorModel(path: string, owner: object): void { models.release(path, null, owner) }
+
 export function discardEditorDraft(path: string, savedValue: string): void {
   models.discard(path, savedValue)
 }

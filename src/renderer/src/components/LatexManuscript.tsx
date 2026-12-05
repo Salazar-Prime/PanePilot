@@ -1,7 +1,7 @@
-import type { OnMount } from '@monaco-editor/react'
 import { Editor, monaco, recordEditorSave } from '../lib/monaco'
 import { LatexSourceCache, type LatexSourceSnapshot } from '../lib/latexSourceCache'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { loadLatexEditorEngine, saveLatexEditorEngine, type LatexEditorEngine, type LatexEditorHandle } from '../lib/latexEditorAdapter'
 import { cachedUpdateRestartGuard, useUpdateRestartGuard } from '../lib/updateRestartGuards'
 import {
   BookOpenText,
@@ -48,6 +48,8 @@ import {
 import { addShowInFinderAction } from '../lib/monacoFinderAction'
 import type { TerminalFileTarget } from '../lib/terminalFileLinks'
 import { startSettledPolling } from '../lib/settledPolling'
+
+const CodeMirrorLatexEditor = lazy(() => import('./CodeMirrorLatexEditor').then((module) => ({ default: module.CodeMirrorLatexEditor })))
 
 if (!monaco.languages.getLanguages().some((language) => language.id === 'latex')) {
   monaco.languages.register({ id: 'latex', extensions: ['.tex'] })
@@ -285,6 +287,8 @@ export function LatexManuscript({
   const [draft, setDraft] = useState(initialSourceRef.current?.draft ?? '')
   const [loading, setLoading] = useState(initialSourceRef.current == null)
   const [saving, setSaving] = useState(false)
+  const [editorEngine, setEditorEngine] = useState(() => loadLatexEditorEngine(project.id))
+  const [editorReady, setEditorReady] = useState(0)
   const [sendingInlineEdit, setSendingInlineEdit] = useState(false)
   const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null)
   const [commentComposer, setCommentComposer] =
@@ -312,7 +316,7 @@ export function LatexManuscript({
   const saveInFlightRef = useRef(false)
   const sourceReadInFlightRef = useRef(false)
   const sourceRevisionRef = useRef({ path: '', revision: '' })
-  const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null)
+  const editorRef = useRef<LatexEditorHandle | null>(null)
   const finderActionRef = useRef<{ dispose(): void } | null>(null)
   const graphicHoverRef = useRef<{ dispose(): void } | null>(null)
   const graphicCommandRef = useRef<{ dispose(): void } | null>(null)
@@ -323,8 +327,8 @@ export function LatexManuscript({
     new Map<string, Promise<{ path: string; preview: FilePreview } | null>>()
   )
   const activeFinderPathRef = useRef(path)
-  const decorationsRef = useRef<monaco.editor.IEditorDecorationsCollection | null>(null)
-  const commentDecorationsRef = useRef<monaco.editor.IEditorDecorationsCollection | null>(null)
+  const decorationsRef = useRef<{ clear(): void } | null>(null)
+  const commentDecorationsRef = useRef<{ clear(): void } | null>(null)
   const viewZoneIdsRef = useRef<string[]>([])
   const inlineEditDisposablesRef = useRef<{ dispose(): void }[]>([])
   const inlinePromptRef = useRef<HTMLTextAreaElement | null>(null)
@@ -528,6 +532,10 @@ export function LatexManuscript({
     ) {
       return
     }
+    // Classic is created while its wrapper is hidden. Measure its newly
+    // visible container before restoring an offset, otherwise Monaco clamps
+    // that offset against its initial tiny scroll range.
+    editor.layout()
     const selection = model.validateRange(
       new monaco.Range(
         remembered.selection.startLineNumber,
@@ -540,9 +548,9 @@ export function LatexManuscript({
     editor.setScrollPosition({
       scrollTop: remembered.scrollTop,
       scrollLeft: remembered.scrollLeft
-    })
+    }, monaco.editor.ScrollType.Immediate)
     pendingViewRestoreRef.current = null
-  }, [loading, path, savedContent])
+  }, [loading, path, savedContent, editorReady])
 
   // Monaco's React wrapper applies a controlled value in its passive effect.
   // Restore after that child effect, not before the replacement moves markers.
@@ -553,6 +561,7 @@ export function LatexManuscript({
     if (loading || !remembered || remembered.path !== path || !editor || !model) {
       return
     }
+    editor.layout()
     editor.setSelection(
       model.validateRange(
         new monaco.Range(
@@ -566,9 +575,9 @@ export function LatexManuscript({
     editor.setScrollPosition({
       scrollTop: remembered.scrollTop,
       scrollLeft: remembered.scrollLeft
-    })
+    }, monaco.editor.ScrollType.Immediate)
     pendingReloadViewRef.current = null
-  }, [loading, path, savedContent])
+  }, [loading, path, savedContent, editorReady])
 
   useEffect(() => {
     mountedRef.current = true
@@ -789,6 +798,16 @@ export function LatexManuscript({
     return currentSourceRef.current.draft === snapshot
   }
 
+  async function changeEditorEngine(engine: LatexEditorEngine) {
+    if (engine === editorEngine || inlineBusy || savingComment || !(await canNavigate())) return
+    rememberCurrentView()
+    pendingViewRestoreRef.current = loadLatexManuscriptView(project.id)
+    setInlineEdit(null)
+    setCommentComposer(null)
+    saveLatexEditorEngine(project.id, engine)
+    setEditorEngine(engine)
+  }
+
   async function selectSection(section: LatexSection | null) {
     if (!(await canNavigate())) return
     setReviewPath(null)
@@ -871,8 +890,9 @@ export function LatexManuscript({
     return resolution
   }
 
-  const handleMount: OnMount = (editor) => {
+  const handleMount = (editor: LatexEditorHandle) => {
     editorRef.current = editor
+    setEditorReady((value) => value + 1)
     finderActionRef.current?.dispose()
     graphicHoverRef.current?.dispose()
     graphicCommandRef.current?.dispose()
@@ -886,60 +906,62 @@ export function LatexManuscript({
         showActiveFileInFinder
       )
     }
-    const openGraphicCommand = `panepilot.latex.open-graphic.${project.id.replace(
-      /[^a-z0-9_-]/gi,
-      '-'
-    )}`
-    graphicCommandRef.current = monaco.editor.registerCommand(
-      openGraphicCommand,
-      (_accessor, target: unknown) => {
-        if (typeof target !== 'string') return
-        onOpenFile({ path: target, line: null, column: null })
-      }
-    )
-    graphicHoverRef.current = monaco.languages.registerHoverProvider('latex', {
-      provideHover: async (model, position, token) => {
-        if (model !== editor.getModel()) return null
-        const reference = latexGraphicAtColumn(
-          model.getLineContent(position.lineNumber),
-          activeFinderPathRef.current,
-          position.column
-        )
-        if (!reference) return null
-        const resolved = await resolveGraphicPreview(
-          reference.candidates,
-          reference.source
-        )
-        if (!resolved || token.isCancellationRequested) return null
-        const commandUri = `command:${openGraphicCommand}?${encodeURIComponent(
-          JSON.stringify([resolved.path])
-        )}`
-        const safeLabel = resolved.path.replace(/[`\[\]]/g, '\\$&')
-        let value = ''
-        if (resolved.preview.imageDataUrl) {
-          value = `[![Open ${safeLabel} in Files](${resolved.preview.imageDataUrl})](${commandUri})\n\n`
-        } else if (resolved.preview.imageMimeType && resolved.preview.truncated) {
-          value = '**Preview unavailable:** this image exceeds 5 MB.\n\n'
-        } else {
-          value = '**Inline preview unavailable for this graphic format.**\n\n'
+    if (editor.kind !== 'codemirror') {
+      const openGraphicCommand = `panepilot.latex.open-graphic.${project.id.replace(
+        /[^a-z0-9_-]/gi,
+        '-'
+      )}`
+      graphicCommandRef.current = monaco.editor.registerCommand(
+        openGraphicCommand,
+        (_accessor, target: unknown) => {
+          if (typeof target !== 'string') return
+          onOpenFile({ path: target, line: null, column: null })
         }
-        value += `[Open \`${safeLabel}\` in Files](${commandUri})`
-        const markdown: monaco.IMarkdownString = {
-          value,
-          isTrusted: { enabledCommands: [openGraphicCommand] },
-          supportHtml: true
+      )
+      graphicHoverRef.current = monaco.languages.registerHoverProvider('latex', {
+        provideHover: async (model, position, token) => {
+          if (model !== editor.getModel()) return null
+          const reference = latexGraphicAtColumn(
+            model.getLineContent(position.lineNumber),
+            activeFinderPathRef.current,
+            position.column
+          )
+          if (!reference) return null
+          const resolved = await resolveGraphicPreview(
+            reference.candidates,
+            reference.source
+          )
+          if (!resolved || token.isCancellationRequested) return null
+          const commandUri = `command:${openGraphicCommand}?${encodeURIComponent(
+            JSON.stringify([resolved.path])
+          )}`
+          const safeLabel = resolved.path.replace(/[`\[\]]/g, '\\$&')
+          let value = ''
+          if (resolved.preview.imageDataUrl) {
+            value = `[![Open ${safeLabel} in Files](${resolved.preview.imageDataUrl})](${commandUri})\n\n`
+          } else if (resolved.preview.imageMimeType && resolved.preview.truncated) {
+            value = '**Preview unavailable:** this image exceeds 5 MB.\n\n'
+          } else {
+            value = '**Inline preview unavailable for this graphic format.**\n\n'
+          }
+          value += `[Open \`${safeLabel}\` in Files](${commandUri})`
+          const markdown: monaco.IMarkdownString = {
+            value,
+            isTrusted: { enabledCommands: [openGraphicCommand] },
+            supportHtml: true
+          }
+          return {
+            range: new monaco.Range(
+              position.lineNumber,
+              reference.startColumn,
+              position.lineNumber,
+              reference.endColumn
+            ),
+            contents: [markdown]
+          }
         }
-        return {
-          range: new monaco.Range(
-            position.lineNumber,
-            reference.startColumn,
-            position.lineNumber,
-            reference.endColumn
-          ),
-          contents: [markdown]
-        }
-      }
-    })
+      })
+    }
     applyDecorations()
     applyCommentDecorations()
     if (selectedSection && selectedSection.sourceFile === path) {
@@ -1284,6 +1306,7 @@ export function LatexManuscript({
           edit.replacementText != null &&
           trackedModel.getValueInRange(range) === edit.originalText
         ) {
+          trackedModel.pushStackElement()
           trackedModel.pushEditOperations(
             [],
             [
@@ -1295,10 +1318,12 @@ export function LatexManuscript({
             ],
             () => null
           )
+          trackedModel.pushStackElement()
         } else if (trackedModel.getValue() !== preview.content) {
           setInlineHistoryError(
             'The inline edit finished, but you changed its selected text while it was running. PanePilot kept your local draft; the applied revision remains in the editorial trail.'
           )
+          setShowInlineHistory(true)
         }
         setSavedContent(preview.content)
         setDraft(trackedModel.getValue())
@@ -1333,6 +1358,9 @@ export function LatexManuscript({
   }
 
   async function rollbackInlineEdit(edit: LatexInlineEditHistory) {
+    // Flush unrelated typing before reading the rolled-back disk snapshot.
+    // Otherwise a quick rollback could replace the still-unsaved local draft.
+    if (!(await canNavigate())) return
     if (
       !window.confirm(
         'Restore the original selected text? The editorial-history entry will remain.'
@@ -1374,7 +1402,7 @@ export function LatexManuscript({
     }
   }
 
-  function clearViewZones(editor: monaco.editor.IStandaloneCodeEditor) {
+  function clearViewZones(editor: LatexEditorHandle) {
     if (!viewZoneIdsRef.current.length) return
     editor.changeViewZones((accessor) => {
       for (const id of viewZoneIdsRef.current) accessor.removeZone(id)
@@ -1539,6 +1567,13 @@ export function LatexManuscript({
               {fileChanges.additions + fileChanges.modifications + fileChanges.deletions} changes
             </small>
           )}
+          <select className="latex-editor-engine" aria-label="LaTeX editor"
+            title="Try the CodeMirror LaTeX editor; Classic remains available"
+            value={editorEngine} disabled={loading || saving || inlineBusy || savingComment || busyInlineEditId != null}
+            onChange={(event) => void changeEditorEngine(event.target.value as LatexEditorEngine)}>
+            <option value="classic">Classic editor</option>
+            <option value="codemirror">LaTeX editor · Preview</option>
+          </select>
           {manuscriptLayout.mapHidden && (
             <button
               className="secondary-button latex-layout-button"
@@ -1656,7 +1691,23 @@ export function LatexManuscript({
         ) : (
           <div className="latex-editor-stage">
             <div className={`latex-editor-shell ${loading ? 'loading' : ''}`}>
-            <Editor
+            {editorEngine === 'codemirror' ? <Suspense fallback={<div className="latex-editor-loading">Loading LaTeX editor…</div>}>
+              <CodeMirrorLatexEditor
+                path={`panepilot-latex/${project.id}/${path}`}
+                value={draft} savedValue={savedContent} readOnly={loading || busyInlineEditId != null}
+                onChange={(value) => {
+                  editVersionRef.current++
+                  currentSourceRef.current.draft = value
+                  setDraft(value)
+                }}
+                onMount={handleMount}
+                graphicPreview={async (line, column) => {
+                  const reference = latexGraphicAtColumn(line, activeFinderPathRef.current, column)
+                  return reference ? resolveGraphicPreview(reference.candidates, reference.source) : null
+                }}
+                openGraphic={(target) => onOpenFile({ path: target, line: null, column: null })}
+              />
+            </Suspense> : <Editor
               path={`panepilot-latex/${project.id}/${path}`}
               savedValue={savedContent}
               language="latex"
@@ -1667,9 +1718,9 @@ export function LatexManuscript({
                 currentSourceRef.current.draft = value ?? ''
                 setDraft(value ?? '')
               }}
-              onMount={handleMount}
+              onMount={(editor) => handleMount(editor)}
               options={{
-                readOnly: loading,
+                readOnly: loading || busyInlineEditId != null,
                 minimap: { enabled: false },
                 fontFamily: '"SFMono-Regular", "Cascadia Code", monospace',
                 fontSize: 12,
@@ -1684,7 +1735,7 @@ export function LatexManuscript({
                 lineNumbersMinChars: 3,
                 stickyScroll: { enabled: true }
               }}
-            />
+            />}
             {inlineEdit && (
               <div
                 className={`latex-inline-edit ${

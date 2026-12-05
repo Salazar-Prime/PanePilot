@@ -469,6 +469,36 @@ async function runFixture() {
     assert.equal((await readFile(join(temp, 'projects/terminal/draft.txt'), 'utf8')).includes('UNSAVED_FILES_DRAFT'), false)
     assert.equal((await readFile(manuscriptPath, 'utf8')).includes('UNSAVED_LATEX_DRAFT'), true)
     steps.push('Real Monaco drafts survive capability/project switches; Files remains unsaved while LaTeX is automatically persisted.')
+    assert.equal(await evaluate('document.querySelector(".latex-editor-engine").value'), 'classic', 'The preview never replaces Classic by default.')
+    await evaluate(`(() => {const choice=document.querySelector('.latex-editor-engine');choice.value='codemirror';choice.dispatchEvent(new Event('change',{bubbles:true}));})()`)
+    await waitFor('!!document.querySelector(".latex-manuscript .cm-content")', 'Bundled CodeMirror preview loads under production CSP')
+    await evaluate(`(() => {
+      const container=document.querySelector('.latex-manuscript .cm-editor');
+      let host=container,fiber;
+      while(host&&!fiber){const key=Object.keys(host).find(key=>key.startsWith('__reactFiber'));if(key)fiber=host[key];else host=host.parentElement;}
+      const pending=[fiber],seen=new Set();
+      while(pending.length){
+        const current=pending.pop();if(!current||seen.has(current))continue;seen.add(current);
+        for(let hook=current.memoizedState;hook&&typeof hook==='object';hook=hook.next){
+          const view=hook.memoizedState?.current?.view;
+          if(view?.dom===container){view.dispatch({changes:{from:0,insert:'% CODEMIRROR_SAVED\\n'}});return;}
+        }
+        if(current.child)pending.push(current.child);if(current.sibling)pending.push(current.sibling);if(current.return)pending.push(current.return);
+      }
+      throw new Error('The preview editor instance is unavailable.');
+    })()`)
+    await waitFor('document.querySelector(".latex-manuscript .cm-content").textContent.includes("CODEMIRROR_SAVED")', 'Real CodeMirror view accepts the draft')
+    for (let attempt = 0; attempt < 200 && !(await readFile(manuscriptPath, 'utf8')).includes('CODEMIRROR_SAVED'); attempt++) await delay(40)
+    assert.ok((await readFile(manuscriptPath, 'utf8')).includes('CODEMIRROR_SAVED'), 'Preview autosaves through production source IPC.')
+    await evaluate('window.fixtureCodeMirrorNode=document.querySelector(".latex-manuscript .cm-editor")')
+    await writeFile(manuscriptPath, '% CODEMIRROR_EXTERNAL_REFRESH\n' + await readFile(manuscriptPath, 'utf8'))
+    await waitFor('document.querySelector(".latex-manuscript .cm-content").textContent.includes("CODEMIRROR_EXTERNAL_REFRESH")', 'Preview adopts clean backend changes')
+    await clickText('.workspace-tabs button', 'PDF Preview')
+    await clickText('.workspace-tabs button', 'Manuscript')
+    assert.equal(await evaluate('document.querySelector(".latex-manuscript .cm-editor")===window.fixtureCodeMirrorNode'), true, 'PDF switching keeps the preview mounted.')
+    await evaluate(`(() => {const choice=document.querySelector('.latex-editor-engine');choice.value='classic';choice.dispatchEvent(new Event('change',{bubbles:true}));})()`)
+    await waitFor('document.querySelector(".latex-manuscript .view-lines")?.textContent.includes("CODEMIRROR_EXTERNAL_REFRESH")', 'Classic fallback retains the preview source')
+    steps.push('Opt-in CodeMirror loads its bundled chunk under production CSP, autosaves via real source IPC, adopts external changes, survives PDF switching and returns to Classic without losing text.')
     await withEditor('.latex-project-workspace .monaco-editor', 'editor.setPosition({lineNumber:1,column:1});')
     await typeEditor('.latex-project-workspace .monaco-editor', '% FLUSH_ON_PROJECT_SWITCH\n')
     await clickText('.project-row .sidebar-row-main', 'Workflow terminal')

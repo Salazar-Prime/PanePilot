@@ -37,6 +37,10 @@ extraResources:
     to: renderer-licenses
     filter:
       - "@monaco-editor/{loader,react}/LICENSE"
+      - "@codemirror/{state,view,language,streamparser,commands,autocomplete,search,legacy-modes}/LICENSE"
+      - "@lezer/{common,highlight,lr}/LICENSE"
+      - "@marijn/find-cluster-break/LICENSE"
+      - "{style-mod,w3c-keyname,crelt}/LICENSE"
       - "@xterm/{addon-fit,xterm}/LICENSE"
       - "dompurify/LICENSE*"
       - "{github-slugger,highlight.js,lucide-react}/LICENSE"

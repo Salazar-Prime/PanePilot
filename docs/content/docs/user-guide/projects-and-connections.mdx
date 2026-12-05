@@ -72,6 +72,33 @@ Depending on connection and repository metadata, a project menu can:
 Git status and history work for local and SSH project folders. A GitHub `origin` can
 also show Public, Private, Internal, or Unknown visibility without changing the remote.
 
+## LaTeX editor preview
+
+In **Manuscript**, use the editor selector beside the file name to choose
+**LaTeX editor · Preview**. **Classic editor** remains the default and is always
+available. The choice is remembered for that project on this PanePilot client;
+it does not modify project files or change another computer's preference.
+
+The preview uses CodeMirror 6 with TeX highlighting, command completion, linked
+environment snippets, environment folding, bracket matching, and search.
+Reference suggestions come from `\label` entries in the current file; citation
+suggestions currently come from its `\bibitem` entries, not a project-wide `.bib`
+index. It does not yet offer Overleaf's visual editor, math hover rendering, or
+source-to-PDF synchronization.
+
+The existing Document Map, section chats, PDF tab, image hover previews, and
+scrolling margin comments remain available. Select source text and choose **Edit**
+to request an AI replacement. You can keep typing elsewhere while it runs; the
+**Edits** history retains the instruction, original, replacement, and rollback.
+Always-on autosave and external-change conflict protection use the same local/SSH
+file operations as Classic. Switching editors first saves the current draft;
+an unresolved save or running inline edit prevents the switch.
+
+This is an editor-only prototype, not an embedded Overleaf service. It uses
+MIT-licensed CodeMirror packages and PanePilot's own integration, without copying
+Overleaf's application or grammar. No Overleaf account or server is required.
+AI edits continue to use your existing agent setup.
+
 ## LaTeX compiler
 
 Open the top toolbar's three-dot menu, choose **Project settings**, and set

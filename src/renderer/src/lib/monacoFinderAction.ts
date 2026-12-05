@@ -45,7 +45,7 @@ export function addFileManagementActions(
 }
 
 export function addShowInFinderAction(
-  instance: editor.IStandaloneCodeEditor,
+  instance: Pick<editor.IStandaloneCodeEditor, 'addAction'>,
   revealActiveFile: () => void | Promise<void>
 ): IDisposable {
   return instance.addAction({
