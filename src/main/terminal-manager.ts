@@ -35,6 +35,7 @@ import {
   codexThreadReferenceFromPaneTitle
 } from './codex-pane-status'
 import { normalizeCodexThreadId } from './codex-thread-id'
+import { normalizeClaudeSessionId } from './claude-session-id'
 import type { ConversationIndexer } from './conversation-indexer'
 import type { AsyncConversationIndexer } from './conversation-indexer-client'
 import { ProjectMetadataService } from './project-metadata-service'
@@ -1139,20 +1140,26 @@ export class TerminalManager {
     if (input.codexThreadId && input.profile !== 'codex') {
       throw new Error('A Codex thread ID can only be used with the Codex profile.')
     }
-    const codexThreadId =
+    if (input.claudeSessionId && input.profile !== 'claude') {
+      throw new Error('A Claude session ID can only be used with the Claude profile.')
+    }
+    const providerSessionId =
       input.profile === 'codex'
         ? normalizeCodexThreadId(input.codexThreadId)
-        : null
-    if (
-      codexThreadId &&
-      this.store
-        .listClaimedProviderSessionIds(connection.id)
-        .has(codexThreadId)
-    ) {
-      throw new Error(
-        'That Codex thread is already linked to another terminal on this connection.'
-      )
+        : input.profile === 'claude'
+          ? normalizeClaudeSessionId(input.claudeSessionId)
+          : null
+    const ensureProviderSessionAvailable = (): void => {
+      if (
+        providerSessionId &&
+        this.store.listClaimedProviderSessionIds(connection.id).has(providerSessionId)
+      ) {
+        throw new Error(
+          `That ${input.profile === 'claude' ? 'Claude session' : 'Codex thread'} is already linked to another terminal on this connection.`
+        )
+      }
     }
+    ensureProviderSessionAvailable()
 
     this.ensureProjectLaunchable(project.id)
     const tmuxAvailable =
@@ -1179,6 +1186,9 @@ export class TerminalManager {
       sessionName = await this.availableSessionName(connection, sessionName)
     }
     this.ensureProjectLaunchable(project.id)
+    // Discovery can link another tab while the asynchronous host checks settle.
+    // Recheck before inserting, so a duplicate never leaves an unlinked tab.
+    ensureProviderSessionAvailable()
     const tmuxName = tmuxAvailable ? sessionName : null
     const createdSession = this.store.createSession({
       projectId: input.projectId,
@@ -1191,11 +1201,11 @@ export class TerminalManager {
       tmuxName,
       dangerousMode: input.dangerousMode
     })
-    if (codexThreadId) {
+    if (providerSessionId && (input.profile === 'codex' || input.profile === 'claude')) {
       this.store.setSessionProviderId(
         createdSession.id,
-        'codex',
-        codexThreadId
+        input.profile,
+        providerSessionId
       )
     }
     let session = this.requireSession(createdSession.id)
@@ -1212,7 +1222,7 @@ export class TerminalManager {
         input.cols ?? 100,
         input.rows ?? 30,
         true,
-        Boolean(codexThreadId)
+        Boolean(providerSessionId)
       )
     } catch (error) {
       this.changeState(

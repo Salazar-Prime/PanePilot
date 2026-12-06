@@ -32,6 +32,7 @@ export function TerminalLauncher({ projectId, onClose, onStart }: Props) {
   const [profile, setProfile] = useState<LaunchProfile>('codex')
   const [name, setName] = useState('')
   const [codexThreadId, setCodexThreadId] = useState('')
+  const [claudeSessionId, setClaudeSessionId] = useState('')
   const [dangerousMode, setDangerousMode] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -78,6 +79,8 @@ export function TerminalLauncher({ projectId, onClose, onStart }: Props) {
         profile,
         codexThreadId:
           profile === 'codex' ? codexThreadId.trim() || undefined : undefined,
+        claudeSessionId:
+          profile === 'claude' ? claudeSessionId.trim() || undefined : undefined,
         dangerousMode: isAgent && dangerousMode
       })
       onClose()
@@ -145,17 +148,19 @@ export function TerminalLauncher({ projectId, onClose, onStart }: Props) {
                 )
               })}
             </div>
-            {profile === 'codex' && (
+            {isAgent && (
               <div className="launcher-shortcut-row launcher-thread-row">
                 <ShortcutRailMarker number={5} />
                 <label className="field">
-                  <span>Codex thread ID</span>
+                  <span>{profile === 'codex' ? 'Codex thread ID' : 'Claude session ID'}</span>
                   <input
                     data-modal-shortcut
                     aria-keyshortcuts="Meta+5 Control+5"
-                    value={codexThreadId}
-                    onChange={(event) => setCodexThreadId(event.target.value)}
-                    placeholder="Paste a thread ID to resume (optional)"
+                    value={profile === 'codex' ? codexThreadId : claudeSessionId}
+                    onChange={(event) => profile === 'codex'
+                      ? setCodexThreadId(event.target.value)
+                      : setClaudeSessionId(event.target.value)}
+                    placeholder={`Paste a ${profile === 'codex' ? 'thread' : 'session'} ID to resume (optional)`}
                     autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
@@ -165,7 +170,7 @@ export function TerminalLauncher({ projectId, onClose, onStart }: Props) {
             )}
             {isAgent && (
               <div className="launcher-shortcut-row launcher-danger-row">
-                <ShortcutRailMarker number={profile === 'codex' ? 6 : 5} />
+                <ShortcutRailMarker number={6} />
                 <label
                   className={`danger-option ${dangerousMode ? 'enabled' : ''}`}
                   title={dangerousModeHelp}
@@ -174,9 +179,7 @@ export function TerminalLauncher({ projectId, onClose, onStart }: Props) {
                     type="checkbox"
                     data-modal-shortcut
                     aria-describedby="launcher-yolo-warning"
-                    aria-keyshortcuts={
-                      profile === 'codex' ? 'Meta+6 Control+6' : 'Meta+5 Control+5'
-                    }
+                    aria-keyshortcuts="Meta+6 Control+6"
                     checked={dangerousMode}
                     onChange={(event) => setDangerousMode(event.target.checked)}
                   />

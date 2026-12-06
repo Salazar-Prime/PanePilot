@@ -29,6 +29,14 @@ The New terminal dialog focuses the name field. Command/Control plus a displayed
 number focuses or chooses the matching control, Command/Control-Enter submits the
 form, and Escape closes it unless a launch is still settling.
 
+To resume an existing conversation in a new tab, select **Codex** or **Claude Code**
+and paste its full UUID in **Codex thread ID** or **Claude session ID**. Leave the
+field blank to start a fresh chat. Command/Control-5 focuses this field;
+Command/Control-6 toggles YOLO mode for either agent. The saved conversation must
+exist on the selected local or SSH host; entering an ID does not transfer it.
+An ID already linked to another tab on that connection is rejected—open that tab
+and use **Resume** or **Force reload** instead.
+
 ## tmux and PTY backends
 
 PanePilot checks for tmux locally through `PATH` and common system or Homebrew

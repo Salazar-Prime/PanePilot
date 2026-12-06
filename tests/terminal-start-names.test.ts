@@ -66,6 +66,110 @@ describe('bounded terminal creation', () => {
   const nameReads = () => subprocess.execFile.mock.calls.filter(([, args]) =>
     (args as string[]).join(' ').includes('list-sessions'))
 
+  it.each([
+    ['local', 'claude', false], ['local', 'claude', true],
+    ['ssh', 'claude', false], ['ssh', 'claude', true],
+    ['local', 'codex', false], ['ssh', 'codex', true]
+  ] as const)('resumes the exact supplied %s %s ID with dangerous mode %s', async (kind, profile, dangerousMode) => {
+    if (kind === 'local') {
+      projectId = store.createProject({ type: 'terminal', name: 'Local',
+        connectionId: 'local', folder: root, repositoryUrl: null }).id
+      ;(manager as unknown as { tmuxPath: string }).tmuxPath = tmuxPath
+    }
+    const id = 'c216c634-00cf-4f27-924f-3afd54de0314'
+    const linked = vi.spyOn(store, 'setSessionProviderId')
+    const session = await manager.start({ projectId, profile, dangerousMode,
+      ...(profile === 'claude' ? { claudeSessionId: ` ${id.toUpperCase()} ` } : { codexThreadId: id }) })
+    expect(session.providerSessionId).toBe(id)
+    expect(session.dangerousMode).toBe(dangerousMode)
+    expect(linked).toHaveBeenCalledWith(session.id, profile, id)
+    expect(linked.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(pty.spawn).mock.invocationCallOrder[0])
+    const command = vi.mocked(pty.spawn).mock.calls[0][1]?.at(-1)
+    expect(command).toContain(id)
+    expect(command).toContain(profile === 'claude' ? '--resume' : 'resume')
+    expect(command).toContain('@panepilot_provider_session_id')
+    if (dangerousMode) {
+      expect(command).toContain(profile === 'claude' ? '--dangerously-skip-permissions' : '--dangerously-bypass-approvals-and-sandbox')
+    } else {
+      expect(command).not.toContain('--dangerously-')
+    }
+  })
+
+  it.each(['local', 'ssh'] as const)('keeps a blank Claude ID as a fresh %s chat', async (kind) => {
+    if (kind === 'local') {
+      projectId = store.createProject({ type: 'terminal', name: 'Local',
+        connectionId: 'local', folder: root, repositoryUrl: null }).id
+      ;(manager as unknown as { tmuxPath: string }).tmuxPath = tmuxPath
+    }
+    const session = await manager.start({ projectId, profile: 'claude', dangerousMode: false, claudeSessionId: '  ' })
+    expect(session.providerSessionId).toBeNull()
+    expect(vi.mocked(pty.spawn).mock.calls[0][1]?.at(-1)).not.toContain('--resume')
+  })
+
+  it.each(['not-a-uuid', 'agent-123', '--continue'])('rejects invalid Claude ID %s before saving or launching', async (claudeSessionId) => {
+    await expect(manager.start({ projectId, profile: 'claude', dangerousMode: false, claudeSessionId }))
+      .rejects.toThrow('valid Claude session ID')
+    expect(store.getProjectForRuntime(projectId)?.sessions).toHaveLength(0)
+    expect(pty.spawn).not.toHaveBeenCalled()
+    expect(subprocess.execFile).not.toHaveBeenCalled()
+  })
+
+  it.each(['shell', 'codex'] as const)('rejects a Claude ID on the %s profile before saving', async (profile) => {
+    await expect(manager.start({ projectId, profile, dangerousMode: false,
+      claudeSessionId: 'c216c634-00cf-4f27-924f-3afd54de0314' }))
+      .rejects.toThrow('only be used with the Claude profile')
+    expect(store.getProjectForRuntime(projectId)?.sessions).toHaveLength(0)
+    expect(pty.spawn).not.toHaveBeenCalled()
+  })
+
+  it('rejects a Codex ID on Claude instead of mixing provider identities', async () => {
+    await expect(manager.start({ projectId, profile: 'claude', dangerousMode: false,
+      codexThreadId: 'c216c634-00cf-4f27-924f-3afd54de0314' }))
+      .rejects.toThrow('only be used with the Codex profile')
+    expect(store.getProjectForRuntime(projectId)?.sessions).toHaveLength(0)
+  })
+
+  it('rejects a duplicate Claude ID anywhere on the same connection without a phantom tab', async () => {
+    const id = 'c216c634-00cf-4f27-924f-3afd54de0314'
+    await manager.start({ projectId, profile: 'claude', dangerousMode: false, claudeSessionId: id })
+    projectId = store.createProject({ type: 'terminal', name: 'Other',
+      connectionId: 'ssh:fixture-host', folder: '/srv/other', repositoryUrl: null }).id
+    await expect(manager.start({ projectId, profile: 'claude', dangerousMode: false, claudeSessionId: id.toUpperCase() }))
+      .rejects.toThrow('That Claude session is already linked to another terminal on this connection.')
+    expect(store.getProjectForRuntime(projectId)?.sessions).toHaveLength(0)
+    expect(pty.spawn).toHaveBeenCalledOnce()
+    expect(nameReads()).toHaveLength(1)
+  })
+
+  it('allows the same provider ID on separate hosts', async () => {
+    const claudeSessionId = 'c216c634-00cf-4f27-924f-3afd54de0314'
+    await manager.start({ projectId, profile: 'claude', dangerousMode: false, claudeSessionId })
+    const local = store.createProject({ type: 'terminal', name: 'Local',
+      connectionId: 'local', folder: root, repositoryUrl: null })
+    ;(manager as unknown as { tmuxPath: string }).tmuxPath = tmuxPath
+    const session = await manager.start({ projectId: local.id, profile: 'claude', dangerousMode: false, claudeSessionId })
+    expect(session.providerSessionId).toBe(claudeSessionId)
+    expect(pty.spawn).toHaveBeenCalledTimes(2)
+  })
+
+  it('rechecks provider ownership after an overlapping host discovery', async () => {
+    const claudeSessionId = 'c216c634-00cf-4f27-924f-3afd54de0314'
+    subprocess.execFile.mockImplementation(async (_file, args: string[]) => {
+      if (args.at(-1)?.includes('list-sessions')) {
+        const discovered = store.createSession({ projectId, name: 'Discovered Claude',
+          profile: 'claude', backend: 'tmux', tmuxName: 'Discovered Claude',
+          dangerousMode: false, providerSessionName: null, customCommand: null })
+        store.setSessionProviderId(discovered.id, 'claude', claudeSessionId)
+        return { stdout: 'Discovered Claude\n', stderr: '' }
+      }
+      return { stdout: `${tmuxPath}\n`, stderr: '' }
+    })
+    await expect(manager.start({ projectId, profile: 'claude', dangerousMode: false, claudeSessionId }))
+      .rejects.toThrow('already linked to another terminal')
+    expect(store.getProjectForRuntime(projectId)?.sessions.map(session => session.name)).toEqual(['Discovered Claude'])
+    expect(pty.spawn).not.toHaveBeenCalled()
+  })
+
   it.each(['local', 'ssh'] as const)('chooses a free %s name from one snapshot, even with many collisions', async (kind) => {
     if (kind === 'local') {
       projectId = store.createProject({ type: 'terminal', name: 'Local',

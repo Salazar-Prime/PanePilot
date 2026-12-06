@@ -194,6 +194,7 @@ export interface StartTerminalInput {
   name?: string
   profile: LaunchProfile
   codexThreadId?: string
+  claudeSessionId?: string
   customCommand?: string
   dangerousMode: boolean
   cols?: number
