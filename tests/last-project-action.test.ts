@@ -15,7 +15,7 @@ function session(id: string, createdAt: string, state: TerminalSession['state'] 
 }
 function project(actions: ProjectAction[], sessions: TerminalSession[] = []): Project {
   return { id: 'p', name: 'Project', type: 'terminal', connectionId: 'local', folder: '/fixture',
-    icon: null, repositoryUrl: null, latex: null, archived: false, state: 'idle',
+    icon: null, repositoryUrl: null, latex: null, linkedProjectIds: [], archived: false, state: 'idle',
     createdAt: '2026-01-01', updatedAt: '2026-10-29', actions, sessions, activities: [] }
 }
 afterEach(() => vi.unstubAllGlobals())

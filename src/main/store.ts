@@ -632,6 +632,19 @@ export class Store {
         created_at TEXT NOT NULL
       );
 
+      -- v27: client-local project shortcuts. A link is navigation only and
+      -- disappears with either project; it is not a parent/child relationship.
+      -- Created here because project hydration reads it during later steps.
+      CREATE TABLE IF NOT EXISTS project_links (
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        linked_project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (project_id, linked_project_id),
+        CHECK (project_id <> linked_project_id)
+      );
+      CREATE INDEX IF NOT EXISTS project_links_target_idx
+        ON project_links(linked_project_id);
+
       CREATE TABLE IF NOT EXISTS latex_projects (
         project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
         main_file TEXT NOT NULL DEFAULT 'main.tex',
@@ -875,7 +888,7 @@ export class Store {
     // still present; migration must not delete saved sessions or their output.
     this.db.exec(`CREATE INDEX IF NOT EXISTS terminal_sessions_archive_idx
       ON terminal_sessions(project_id, archived, session_kind, updated_at DESC);
-      PRAGMA user_version = ${Math.max(previousVersion, 26)};`)
+      PRAGMA user_version = ${Math.max(previousVersion, 27)};`)
   }
 
   getPowerSavingSettings(): PowerSavingSettings {
@@ -1306,6 +1319,59 @@ export class Store {
       null,
       'project-icon-updated',
       icon ? `Changed the project icon to ${icon}` : 'Reset the project icon'
+    )
+  }
+
+  /**
+   * Adds a sidebar shortcut from a terminal project to a LaTeX project. The
+   * link only records navigation; neither project's folder, connection,
+   * sessions, nor archive state changes.
+   */
+  linkProject(id: string, linkedProjectId: string): void {
+    const project = this.getProjectForRuntime(id)
+    if (!project) throw new Error('Project not found.')
+    if (project.type !== 'terminal') {
+      throw new Error('Only a terminal project can link a LaTeX project.')
+    }
+    const target = this.getProjectForRuntime(linkedProjectId)
+    if (!target) throw new Error('The LaTeX project was not found.')
+    if (target.type !== 'latex') {
+      throw new Error('Only a LaTeX project can be linked.')
+    }
+    if (target.archived) {
+      throw new Error('Restore the LaTeX project before linking it.')
+    }
+    const result = this.db
+      .prepare(
+        `INSERT OR IGNORE INTO project_links
+           (project_id, linked_project_id, created_at)
+         VALUES (?, ?, ?)`
+      )
+      .run(id, linkedProjectId, now())
+    if (Number(result.changes) === 0) return
+    this.addActivity(
+      id,
+      null,
+      'project-linked',
+      `Linked LaTeX project ${target.name}`
+    )
+  }
+
+  unlinkProject(id: string, linkedProjectId: string): void {
+    const project = this.getProjectForRuntime(id)
+    if (!project) throw new Error('Project not found.')
+    const result = this.db
+      .prepare(
+        'DELETE FROM project_links WHERE project_id = ? AND linked_project_id = ?'
+      )
+      .run(id, linkedProjectId)
+    if (Number(result.changes) === 0) return
+    const target = this.getProjectForRuntime(linkedProjectId)
+    this.addActivity(
+      id,
+      null,
+      'project-unlinked',
+      `Removed the link to LaTeX project ${target?.name ?? linkedProjectId}`
     )
   }
 
@@ -2107,6 +2173,14 @@ export class Store {
       folder: row.folder,
       repositoryUrl: row.repository_url,
       latex: this.getLatexProject(row.id),
+      linkedProjectIds: (
+        this.db
+          .prepare(
+            `SELECT linked_project_id FROM project_links
+             WHERE project_id = ? ORDER BY created_at, rowid`
+          )
+          .all(row.id) as { linked_project_id: string }[]
+      ).map((link) => link.linked_project_id),
       state,
       archived: Boolean(row.archived),
       createdAt: row.created_at,

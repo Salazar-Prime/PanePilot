@@ -43,6 +43,7 @@ function project(id: string, sessions: TerminalSession[]): Project {
     folder: `/tmp/${id}`,
     repositoryUrl: null,
     latex: null,
+    linkedProjectIds: [],
     state: 'idle',
     archived: false,
     createdAt: '2026-01-01T00:00:00.000Z',

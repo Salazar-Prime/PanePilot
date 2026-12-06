@@ -80,6 +80,10 @@ const api: ProjectConsoleApi = {
       ipcRenderer.invoke('projects:rename', projectId, name),
     setIcon: (projectId: string, icon: string | null) =>
       ipcRenderer.invoke('projects:set-icon', projectId, icon),
+    link: (projectId: string, linkedProjectId: string) =>
+      ipcRenderer.invoke('projects:link', projectId, linkedProjectId),
+    unlink: (projectId: string, linkedProjectId: string) =>
+      ipcRenderer.invoke('projects:unlink', projectId, linkedProjectId),
     archive: (projectId: string) => ipcRenderer.invoke('projects:archive', projectId),
     restore: (projectId: string) => ipcRenderer.invoke('projects:restore', projectId),
     delete: (projectId: string) => ipcRenderer.invoke('projects:delete', projectId),

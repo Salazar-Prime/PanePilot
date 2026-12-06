@@ -22,6 +22,7 @@ function project(
     folder: `/tmp/${id}`,
     repositoryUrl: null,
     latex: null,
+    linkedProjectIds: [],
     state,
     archived: false,
     createdAt,

@@ -36,6 +36,7 @@ const project: Project = {
   folder: '/project',
   repositoryUrl: null,
   latex: null,
+  linkedProjectIds: [],
   state: 'idle',
   archived: false,
   createdAt: '2026-07-25T00:00:00.000Z',

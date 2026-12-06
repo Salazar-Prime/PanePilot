@@ -87,6 +87,12 @@ export interface Project {
   folder: string
   repositoryUrl: string | null
   latex: LatexProjectDetails | null
+  /**
+   * LaTeX projects this project keeps a sidebar shortcut to, oldest link first.
+   * A link is navigation only: it never changes either project's folder,
+   * connection, sessions, or ownership.
+   */
+  linkedProjectIds: string[]
   state: AgentState
   archived: boolean
   createdAt: string
@@ -612,6 +618,8 @@ export interface ProjectConsoleApi {
     create(input: CreateProjectInput): Promise<Project>
     rename(projectId: string, name: string): Promise<void>
     setIcon(projectId: string, icon: string | null): Promise<void>
+    link(projectId: string, linkedProjectId: string): Promise<void>
+    unlink(projectId: string, linkedProjectId: string): Promise<void>
     archive(projectId: string): Promise<void>
     restore(projectId: string): Promise<void>
     delete(projectId: string): Promise<void>

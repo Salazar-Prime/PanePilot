@@ -315,6 +315,18 @@ function registerIpc(): void {
       store.setProjectIcon(projectId, icon)
     }
   )
+  ipcMain.handle(
+    'projects:link',
+    (_event, projectId: string, linkedProjectId: string) => {
+      store.linkProject(projectId, linkedProjectId)
+    }
+  )
+  ipcMain.handle(
+    'projects:unlink',
+    (_event, projectId: string, linkedProjectId: string) => {
+      store.unlinkProject(projectId, linkedProjectId)
+    }
+  )
   ipcMain.handle('projects:archive', (_event, projectId: string) =>
     terminals.archiveProject(projectId)
   )

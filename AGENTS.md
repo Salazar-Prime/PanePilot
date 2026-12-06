@@ -161,6 +161,8 @@ The main workspace split has a draggable, keyboard-accessible divider. Its app-w
 
 The power-saving popup also exposes separate local tmux and agent memory totals with expandable process/chat breakdowns, alongside Electron. Shared tmux server and attached-client PIDs come from read-only tmux formats; agent roots require matching managed terminal UUID, local project path, name and profile. Same-user `ps` reads request only PID, parent PID and RSS, never arguments, prompts or environment. Agent trees include pane shells and descendant tools, exclude Electron/tmux PIDs, and deduplicate PIDs in totals. These are resident-memory estimates, not unique physical footprint; shared pages may be double-counted, remote hosts and unrelated agent sessions are excluded, and detached/reparented tools cannot be attributed reliably. Reads coalesce, time out, remain byte-bounded and run only while the popup is open/visible. Missing data is shown as unavailable or a partial subtotal, never a fabricated zero. Details show at most the 100 largest entries while retaining measured totals. This extends statistics only; it never changes cleanup eligibility or starts/stops a backend.
 
+95. A terminal project may keep sidebar shortcuts to LaTeX projects. A project link is navigation only and is not a subproject: the LaTeX project keeps its own folder, connection, sessions, settings, archive state, and top-level sidebar row, and decision 5 is unchanged. Links are created and removed in the Linked LaTeX projects dialog, opened from the project context menu or Command-K; the target may be on any connection. Each shortcut is a row at the top of the linking project's sidebar list, above its terminals, showing the LaTeX project's icon, name, aggregate status dot, and a link mark. Clicking it selects the LaTeX project in the focused pane exactly as its own row would, preserving sidebar collapse; its context menu also opens it in either pane or removes the link. Command-K offers Open linked LaTeX for the focused project. A project with shortcuts but no terminals is still expandable. Links live in the client-local `project_links` table (schema v27), are never written to `.panepilot` or tmux metadata, and cascade when either project is permanently removed. A shortcut to an archived LaTeX project is hidden and returns when that project is restored. Linking never starts, stops, moves, or retags a session, and removing a link deletes nothing else.
+
 ## Agent lifecycle semantics
 
 Agent state describes the current turn, not merely whether the terminal process exists.
@@ -261,6 +263,7 @@ Core tables:
 - `activities`: project timeline entries.
 - `agent_events`: idempotently ingested provider lifecycle payloads.
 - `port_forwards`: saved loopback-only SSH forwarding configurations. Running processes are intentionally not persisted across app exits.
+- `project_links`: client-local sidebar shortcuts from a terminal project to LaTeX projects. Navigation only; rows cascade with either project.
 - `latex_projects`: type-owned main file, Overleaf URL, context-folder, and compiler settings.
 - `latex_sections`: stable section identities reconciled from the main file and included sources.
 - `latex_chat_sessions`: project/section scope and Ask/Edit mode for a terminal session.
@@ -616,6 +619,8 @@ Run `node scripts/test-terminal-archives-ui.mjs` for an isolated archive dialog/
 Run `node scripts/test-subagent-order-ui.mjs` for a hidden sub-agent fixture with actual read-only xterm surfaces. It verifies status-priority ordering, full-list pagination, stable output refreshes, retained terminal nodes during status moves, and polling cleanup without reading real archives or opening the user's workspace.
 
 Run `node scripts/test-terminal-surface-cache-ui.mjs` for actual xterm surface counts across cached projects and hidden LaTeX writing-chat input/resize checks. Run `node scripts/test-markdown-preview-ui.mjs` for bounded image reads, repeated images, canceled/stale reads, and sanitized-link behavior. Both use synthetic IPC and temporary Electron profiles.
+
+`tests/project-links.test.ts` covers link validation, ordering, idempotency, archive/removal cascades, the v27 migration, and the sidebar shortcut helpers. The desktop workflow below links, opens (sidebar and Command-K), and unlinks a LaTeX project through production IPC; set `PANEPILOT_LINK_SCREENSHOT` to save an optional screenshot.
 
 Run `node scripts/test-desktop-workflows.mjs <report.json>` after building for a real-main/preload/renderer smoke using temporary SQLite/projects, a private tmux socket, fake SSH/rclone, synthetic archives, and test-only OS guards. It never launches the installed app or a provider agent. `node scripts/test-editor-model-ownership-ui.mjs`, `node scripts/test-latex-pdf-ui.mjs`, `node scripts/test-notes-draft-cache-ui.mjs`, `node scripts/test-files-image-cache-ui.mjs`, `node scripts/test-terminal-output-ui.mjs`, and `node scripts/test-optional-polling-ui.mjs` cover the corresponding lifetime/flow contracts.
 

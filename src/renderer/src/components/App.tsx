@@ -33,6 +33,7 @@ import {
   Github,
   Globe2,
   Laptop,
+  Link2,
   LockKeyhole,
   Menu,
   MessageSquarePlus,
@@ -56,6 +57,7 @@ import {
   StickyNote,
   TerminalSquare,
   Trash2,
+  Unlink,
   Wifi,
   X
 } from 'lucide-react'
@@ -169,6 +171,8 @@ import { StatusDot } from './StatusDot'
 import { TerminalProfileIcon } from './TerminalProfileIcon'
 import { TemporaryChatsPanel } from './TemporaryChatsPanel'
 import { TransferSessionDialog } from './TransferSessionDialog'
+import { LinkedProjectsDialog } from './LinkedProjectsDialog'
+import { canLinkProjects, linkedProjectsFor } from '../lib/projectLinks'
 import { WorkspaceSwitcherOverlay } from './WorkspaceSwitcherOverlay'
 import { TerminalDropStatus } from './TerminalDropStatus'
 import { PinnedToolbarActions } from './PinnedToolbarActions'
@@ -193,6 +197,13 @@ interface TopToolbarAction {
 type SidebarContext =
   | { kind: 'connection'; connection: Connection; x: number; y: number }
   | { kind: 'project'; project: Project; x: number; y: number }
+  | {
+      kind: 'project-link'
+      project: Project
+      linked: Project
+      x: number
+      y: number
+    }
   | {
       kind: 'session'
       project: Project
@@ -428,6 +439,9 @@ export function App() {
     project: Project
     session: TerminalSession
   } | null>(null)
+  const [linkedProjectsDialogId, setLinkedProjectsDialogId] = useState<
+    string | null
+  >(null)
   const [sessionSort] = useSessionSort()
   const [projectSorts, setProjectSort] = useProjectSorts()
   const {
@@ -1082,6 +1096,10 @@ export function App() {
     () => projects.filter((project) => project.archived),
     [projects]
   )
+  const projectsById = useMemo(
+    () => new Map(projects.map((candidate) => [candidate.id, candidate])),
+    [projects]
+  )
   const sidebarConnectionGroups = useMemo(
     () =>
       connections.flatMap((connection) => {
@@ -1103,6 +1121,7 @@ export function App() {
             sort,
             projects: connectionProjects.map((project) => ({
               project,
+              links: linkedProjectsFor(project, projectsById),
               sessions: sortSessions(
                 project.sessions.filter(
                   (session) =>
@@ -1120,6 +1139,7 @@ export function App() {
       connections,
       projectAttentionOrder,
       projectSorts,
+      projectsById,
       selectionRecency.projects,
       selectionRecency.sessions,
       sessionSort
@@ -1589,6 +1609,23 @@ export function App() {
     if (!project) return
     await window.projectConsole.projects.rename(project.id, name)
     await refreshProject(project.id)
+  }
+
+  async function linkProject(projectId: string, linkedProjectId: string) {
+    await window.projectConsole.projects.link(projectId, linkedProjectId)
+    // A new shortcut is an explicit child row, like a newly created terminal.
+    expandSidebarProject(projectId)
+    await refreshProject(projectId)
+  }
+
+  async function unlinkProject(projectId: string, linkedProjectId: string) {
+    await window.projectConsole.projects.unlink(projectId, linkedProjectId)
+    await refreshProject(projectId)
+  }
+
+  function manageLinkedProjects(target: Project) {
+    setSidebarContext(null)
+    setLinkedProjectsDialogId(target.id)
   }
 
   async function promptRenameProject(target: Project) {
@@ -2139,8 +2176,50 @@ export function App() {
       ]
     }
 
+    if (context.kind === 'project-link') {
+      const { project: owner, linked } = context
+      return [
+        {
+          id: 'open',
+          label: 'Open LaTeX project',
+          icon: <FileText size={14} />,
+          action: () => selectProject(linked.id)
+        },
+        ...(splitOpen
+          ? [
+              {
+                id: 'open-left',
+                label: 'Open in left pane',
+                icon: <PanelLeft size={14} />,
+                action: () => openProjectInPane(linked.id, 'a')
+              }
+            ]
+          : []),
+        {
+          id: 'open-right',
+          label: splitOpen ? 'Open in right pane' : 'Open in split pane',
+          icon: <PanelRight size={14} />,
+          action: () => openProjectInPane(linked.id, 'b')
+        },
+        {
+          id: 'manage-links',
+          label: 'Manage LaTeX links…',
+          icon: <Link2 size={14} />,
+          separatorBefore: true,
+          action: () => manageLinkedProjects(owner)
+        },
+        {
+          id: 'unlink',
+          label: 'Remove link',
+          icon: <Unlink size={14} />,
+          action: () => unlinkProject(owner.id, linked.id)
+        }
+      ]
+    }
+
     if (context.kind === 'project') {
       const target = context.project
+      const targetLinks = linkedProjectsFor(target, projectsById)
       const targetConnection = connections.find(
         (item) => item.id === target.connectionId
       )
@@ -2160,7 +2239,8 @@ export function App() {
           id: 'sidebar-disclosure',
           label: collapsedProjectIds.has(target.id) ? 'Expand project in sidebar' : 'Collapse project in sidebar',
           icon: collapsedProjectIds.has(target.id) ? <ChevronRight size={14} /> : <ChevronDown size={14} />,
-          disabled: !target.sessions.some((session) => !session.archived && isSidebarSession(session)),
+          disabled: targetLinks.length === 0 &&
+            !target.sessions.some((session) => !session.archived && isSidebarSession(session)),
           action: () => { setSidebarOpen(true); toggleProjectCollapsed(target.id) }
         },
         ...(splitOpen
@@ -2197,6 +2277,27 @@ export function App() {
             ),
           action: () => openProjectLauncher(target)
         },
+        ...(canLinkProjects(target)
+          ? [
+              ...targetLinks.map((linked, index) => ({
+                id: `open-linked:${linked.id}`,
+                label: `Open linked LaTeX: ${linked.name}`,
+                icon: <FileText size={14} />,
+                separatorBefore: index === 0,
+                action: () => selectProject(linked.id)
+              })),
+              {
+                id: 'manage-links',
+                label:
+                  targetLinks.length > 0
+                    ? 'Manage LaTeX links…'
+                    : 'Link LaTeX project…',
+                icon: <Link2 size={14} />,
+                separatorBefore: targetLinks.length === 0,
+                action: () => manageLinkedProjects(target)
+              }
+            ]
+          : []),
         ...(targetConnection?.kind === 'local'
           ? [
               {
@@ -2773,8 +2874,9 @@ export function App() {
                   </button>
                 </div>
                 {connectionProjects.map(
-                  ({ project: candidate, sessions: visibleSessions }) => {
-                    const hasSessions = visibleSessions.length > 0
+                  ({ project: candidate, sessions: visibleSessions, links }) => {
+                    const hasSessions =
+                      visibleSessions.length > 0 || links.length > 0
                     const isCollapsed = collapsedProjectIds.has(candidate.id)
                     const showSessions = hasSessions && !isCollapsed
                     return (
@@ -2875,6 +2977,45 @@ export function App() {
                       </div>
                       <SidebarSessionTree open={showSessions}>
                         <div className="session-tree">
+                          {links.map((linked) => (
+                            <div
+                              key={`link:${linked.id}`}
+                              data-sidebar-linked-project-id={linked.id}
+                              className={`session-row linked-project-row ${
+                                isAttentionState(linked.state)
+                                  ? 'attention-state'
+                                  : ''
+                              }`}
+                              title={`${linked.name} — linked LaTeX project; click to open`}
+                              onContextMenu={(event) => {
+                                event.preventDefault()
+                                setSidebarContext({
+                                  kind: 'project-link',
+                                  project: candidate,
+                                  linked,
+                                  x: event.clientX,
+                                  y: event.clientY
+                                })
+                              }}
+                            >
+                              <button
+                                className="sidebar-row-main"
+                                aria-label={`Open linked LaTeX project ${linked.name}`}
+                                onClick={() => selectProject(linked.id)}
+                              >
+                                <StatusDot state={linked.state} compact />
+                                <span className="linked-project-glyph" aria-hidden="true">
+                                  {linked.icon ?? <FileText size={12} />}
+                                </span>
+                                <span>{linked.name}</span>
+                                <Link2
+                                  className="linked-project-mark"
+                                  size={10}
+                                  aria-hidden="true"
+                                />
+                              </button>
+                            </div>
+                          ))}
                           {visibleSessions.map((session) => (
                             <div
                               key={session.id}
@@ -3386,6 +3527,14 @@ export function App() {
       <QuickNotesDialog open={showQuickNotes} onClose={() => setShowQuickNotes(false)} />
       {markdownViewer && <MarkdownViewerDialog key={markdownViewer.nonce} clipboardOnOpen={markdownViewer.clipboard}
         onClose={() => setMarkdownViewer(null)} />}
+      {linkedProjectsDialogId && (() => {
+        const target = activeProjects.find((candidate) => candidate.id === linkedProjectsDialogId)
+        return target ? <LinkedProjectsDialog key={target.id} project={target} projects={projects}
+          connections={connections} onClose={() => setLinkedProjectsDialogId(null)}
+          onOpen={selectProject}
+          onLink={(linkedProjectId) => linkProject(target.id, linkedProjectId)}
+          onUnlink={(linkedProjectId) => unlinkProject(target.id, linkedProjectId)} /> : null
+      })()}
       {terminalArchiveProjectId && (() => {
         const target = projects.find((candidate) => candidate.id === terminalArchiveProjectId)
         return target ? <ArchivedTerminalsDialog key={target.id} project={target}

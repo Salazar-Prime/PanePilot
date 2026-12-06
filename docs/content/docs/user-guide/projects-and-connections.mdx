@@ -72,6 +72,25 @@ Depending on connection and repository metadata, a project menu can:
 Git status and history work for local and SSH project folders. A GitHub `origin` can
 also show Public, Private, Internal, or Unknown visibility without changing the remote.
 
+## Linked LaTeX projects
+
+A terminal project can keep shortcuts to LaTeX projects, so the paper for a codebase
+is one click away. Right-click the terminal project and choose **Link LaTeX project…**
+(or **Manage LaTeX links…** once it has one), pick the LaTeX project, and choose
+**Link project**. The same command is in Command-K for the focused project.
+
+Each link appears as a row at the top of that project's sidebar list, above its
+terminals, with the LaTeX project's icon, name, status dot, and a link mark. Click it
+to open the LaTeX project in the focused pane. Right-click it to open in the other
+pane or choose **Remove link**. Command-K also offers **Open linked LaTeX** for the
+focused project.
+
+A link is only a shortcut. The LaTeX project keeps its own folder, chats, settings,
+and its usual place in the sidebar, and it may live on another connection. Links are
+saved on this PanePilot client. Removing a link deletes nothing else. Archiving the
+LaTeX project hides its shortcut until the project is restored; permanently removing
+either project removes the link.
+
 ## LaTeX editor preview
 
 In **Manuscript**, use the editor selector beside the file name to choose
