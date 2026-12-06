@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { promisify } from 'node:util'
 import { matchingConversations } from '../shared/conversation-hierarchy'
 import { conversationDisplayWindow } from '../shared/conversation-messages'
+import { normalizeClaudeSessionId } from './claude-session-id'
+import { sameRemoteProjectPath } from './tmux-metadata'
 import type {
   ConversationDetail,
   ConversationMessage,
@@ -638,27 +640,15 @@ export class RemoteConversationIndexer {
         providerSessionHint
       )
     }
-    const terminalTime = Date.parse(terminalCreatedAt)
-    const earliest = Number.isFinite(terminalTime) ? terminalTime - 10_000 : 0
+    let exactId: string | null
+    try { exactId = normalizeClaudeSessionId(providerSessionHint ?? undefined) } catch { return null }
+    if (!exactId || excludedIds.has(exactId)) return null
     const scan = await this.scan(alias, projectFolder, true)
-    return (
-      scan.conversations
-        .filter((conversation) => {
-          const timestamp = Date.parse(conversation.updatedAt)
-          return (
-            conversation.provider === provider &&
-            !conversation.parentProviderSessionId &&
-            Boolean(conversation.providerSessionId) &&
-            !excludedIds.has(conversation.providerSessionId!) &&
-            (!Number.isFinite(timestamp) || timestamp >= earliest)
-          )
-        })
-        .sort((a, b) => {
-          const aTime = Date.parse(a.updatedAt)
-          const bTime = Date.parse(b.updatedAt)
-          return Math.abs(aTime - terminalTime) - Math.abs(bTime - terminalTime)
-        })[0]?.providerSessionId ?? null
-    )
+    const matches = scan.conversations.filter(conversation =>
+      conversation.provider === 'claude' && !conversation.parentProviderSessionId &&
+      conversation.providerSessionId?.toLowerCase() === exactId &&
+      sameRemoteProjectPath(conversation.workingDirectory, projectFolder))
+    return matches.length === 1 ? exactId : null
   }
 
   private async listCodexSessions(

@@ -114,6 +114,13 @@ claude --resume <exact-provider-session-id>
 It does so in the terminal's original project folder and original local or SSH
 connection. The terminal's visible, per-session dangerous-mode setting is preserved.
 
+For newly started Claude chats, automatic linking reads the exact UUID from Claude's
+visible model/usage status line, then verifies it against that project's archive.
+It does not choose a recently updated conversation by time. If your status line
+does not expose a recognizable full UUID, or the conversation has not yet written
+an indexed message, the tab stays unlinked until it can be verified. You can still
+enter a known session ID when creating a terminal.
+
 ## Saved output
 
 Raw PTY data is sent to xterm. For profiles with durable replay, PanePilot also keeps

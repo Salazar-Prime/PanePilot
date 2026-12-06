@@ -36,6 +36,7 @@ import {
 } from './codex-pane-status'
 import { normalizeCodexThreadId } from './codex-thread-id'
 import { normalizeClaudeSessionId } from './claude-session-id'
+import { claudeSessionIdFromScreen } from './claude-session-status'
 import type { ConversationIndexer } from './conversation-indexer'
 import type { AsyncConversationIndexer } from './conversation-indexer-client'
 import { ProjectMetadataService } from './project-metadata-service'
@@ -88,6 +89,7 @@ const TERMINAL_INPUT_CHUNK_SIZE = 16 * 1024
 const CODEX_TMUX_TITLE_CONFIG =
   'tui.terminal_title=["activity","run-state","task-progress","thread-id"]'
 const MAX_CODEX_QUESTION_SCANS_PER_DISCOVERY = 4
+const MAX_CLAUDE_IDENTITY_READS_PER_CONNECTION = 2
 
 interface Runtime {
   pty: pty.IPty
@@ -445,6 +447,8 @@ export class TerminalManager {
   private readonly connectionRetries = new ConnectionRetryCoordinator(RECONNECT_DELAYS_MS)
   private readonly tmuxReconciliations = new Map<string, Promise<number>>()
   private readonly remoteTmuxReads = new Map<string, Promise<ListedTmuxSession[] | null>>()
+  private readonly providerDiscoveries = new Map<string, Promise<boolean>>()
+  private readonly claudeIdentityScanCursors = new Map<string, number>()
   private readonly remoteTmuxPaths = new Map<string, string>()
   private readonly codexQuestionScanCursors = new Map<string, number>()
   private readonly pendingOutput = new Map<string, PendingOutput>()
@@ -1375,6 +1379,7 @@ export class TerminalManager {
 
   async discoverSavedProviderSessions(): Promise<void> {
     if (this.shuttingDown) return
+    const claudeReads = new Map<string, number>()
     for (const project of this.store.listProjectsForRuntime()) {
       if (this.shuttingDown) return
       const connection = this.store.getConnection(project.connectionId)
@@ -1383,6 +1388,11 @@ export class TerminalManager {
         if (this.shuttingDown) return
         if (this.store.isSessionPendingRebootRecovery(session.id)) continue
         if (!AGENT_PROFILES.has(session.profile) || session.providerSessionId) continue
+        if (session.profile === 'claude' && !this.runtimes.has(session.id)) {
+          const count = claudeReads.get(connection.id) ?? 0
+          if (count >= MAX_CLAUDE_IDENTITY_READS_PER_CONNECTION) continue
+          claudeReads.set(connection.id, count + 1)
+        }
         try {
           await this.discoverProviderSession(session, project.folder, connection)
         } catch {
@@ -2664,7 +2674,22 @@ export class TerminalManager {
     runtime.providerTimer.unref()
   }
 
-  private async discoverProviderSession(
+  private discoverProviderSession(
+    session: TerminalSession,
+    folder: string,
+    connection: Connection,
+    paneTitle?: string
+  ): Promise<boolean> {
+    const existing = this.providerDiscoveries.get(session.id)
+    if (existing) return existing
+    const pending = this.discoverProviderSessionOnce(session, folder, connection, paneTitle)
+    this.providerDiscoveries.set(session.id, pending)
+    const clear = () => { if (this.providerDiscoveries.get(session.id) === pending) this.providerDiscoveries.delete(session.id) }
+    void pending.then(clear, clear)
+    return pending
+  }
+
+  private async discoverProviderSessionOnce(
     session: TerminalSession,
     folder: string,
     connection: Connection,
@@ -2679,12 +2704,14 @@ export class TerminalManager {
     }
     const excludedIds = this.store.listClaimedProviderSessionIds(connection.id)
     const provider = latest.profile as ConversationProvider
+    const observedRuntime = this.runtimes.get(latest.id)
     const providerSessionHint =
       provider === 'codex'
         ? paneTitle == null
           ? await this.codexThreadReferenceForSession(latest, connection)
           : codexThreadReferenceFromPaneTitle(paneTitle)
-        : latest.providerSessionName
+        : await this.claudeSessionReferenceForSession(latest, folder, connection)
+    if (provider === 'claude' && !providerSessionHint) return false
     const providerSessionId =
       connection.kind === 'local'
         ? await this.conversations.findProviderSessionId(
@@ -2704,6 +2731,12 @@ export class TerminalManager {
           )
     if (this.shuttingDown) return false
     if (!providerSessionId) return false
+    const current = this.store.getSessionWithoutOutput(latest.id)
+    const project = current && this.store.getProjectForRuntime(current.projectId)
+    if (!current || current.archived || !project || project.archived || current.profile !== provider ||
+        project.connectionId !== connection.id || !sameRemoteProjectPath(project.folder, folder) ||
+        (observedRuntime && this.runtimes.get(latest.id) !== observedRuntime)) return false
+    if (current.providerSessionId) return current.providerSessionId === providerSessionId
     this.store.setSessionProviderId(latest.id, provider, providerSessionId)
     await this.syncSessionMetadata(latest.id)
     this.getWindow()?.webContents.send('terminal:metadata', {
@@ -2711,6 +2744,32 @@ export class TerminalManager {
       projectId: latest.projectId
     })
     return true
+  }
+
+  private async claudeSessionReferenceForSession(session: TerminalSession, folder: string, connection: Connection): Promise<string | null> {
+    const runtime = this.runtimes.get(session.id)
+    if (runtime) return claudeSessionIdFromScreen(this.visibleScreenText(runtime))
+    if (session.backend !== 'tmux' || !session.tmuxName) return null
+    const tmuxPath = await this.tmuxPathForConnection(connection)
+    if (!tmuxPath) return null
+    const target = `=${session.tmuxName}:`
+    const proof = '#{@panepilot_terminal_id}\t#{@panepilot_profile}\t#{@panepilot_project_path}\t#{pane_id}\t#{pane_pid}'
+    const args = ['display-message', '-p', '-t', target, proof, ';', 'capture-pane', '-p', '-t', target,
+      ';', 'display-message', '-p', '-t', target, proof]
+    try {
+      const options = { encoding: 'utf8' as const, timeout: connection.kind === 'local' ? 2_000 : 5_000, maxBuffer: 64 * 1024 }
+      const result = connection.kind === 'local'
+        ? await this.execCommand(tmuxPath, args, options)
+        : await this.execCommand('ssh', ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=3',
+            connection.sshAlias ?? connection.name, `${quote(tmuxPath)} ${args.map(quote).join(' ')}`], options)
+      const lines = result.stdout.replace(/\r?\n$/, '').split(/\r?\n/)
+      const before = lines.shift(), after = lines.pop()
+      if (!before || before !== after) return null
+      const [id, profile, path, paneId, panePid] = before.split('\t')
+      if (id !== session.id || profile !== 'claude' || !/^%\d+$/.test(paneId ?? '') || !/^\d+$/.test(panePid ?? '') ||
+          !sameRemoteProjectPath(Buffer.from(path ?? '', 'base64url').toString('utf8'), folder)) return null
+      return claudeSessionIdFromScreen(lines.join('\n'))
+    } catch { return null }
   }
 
   private async codexThreadReferenceForSession(
@@ -2881,6 +2940,13 @@ export class TerminalManager {
       const screenText = this.visibleScreenText(runtime)
       const latest = this.store.getSessionWithoutOutput(runtime.session.id)
       if (!latest) return
+      // A first prompt can arrive long after the initial discovery retry window.
+      // New screen output restarts that bounded window, not a permanent poller.
+      if (latest.profile === 'claude' && !latest.providerSessionId && runtime.providerAttempts >= 45 &&
+          claudeSessionIdFromScreen(screenText)) {
+        runtime.providerAttempts = 0
+        this.scheduleProviderDiscovery(runtime, runtime.folder, runtime.connection)
+      }
       const codex = runtime.session.profile === 'codex'
       const questionVisible =
         codex && codexQueuedQuestionOnScreen(screenText)
@@ -3590,6 +3656,20 @@ export class TerminalManager {
       }))
     }
 
+    // Read at most two detached/unlinked Claude footers per connection pass.
+    // Attached chats use their already parsed screen, without another SSH read.
+    const claudeCandidates = listed.filter(session => session.metadata?.profile === 'claude' &&
+      !session.paneDead && !session.metadata.providerSessionId &&
+      !this.runtimes.has(session.metadata.terminalId) &&
+      !this.store.getSessionWithoutOutput(session.metadata.terminalId)?.providerSessionId)
+    const claudeSelected = new Set<string>()
+    if (claudeCandidates.length) {
+      const cursor = this.claudeIdentityScanCursors.get(connection.id) ?? 0
+      const count = Math.min(MAX_CLAUDE_IDENTITY_READS_PER_CONNECTION, claudeCandidates.length)
+      for (let index = 0; index < count; index++) claudeSelected.add(claudeCandidates[(cursor + index) % claudeCandidates.length].metadata!.terminalId)
+      this.claudeIdentityScanCursors.set(connection.id, (cursor + count) % claudeCandidates.length)
+    }
+
     for (const listedSession of listed) {
       let metadata = listedSession.metadata
       // A scan from before/during cleanup cannot resurrect a stopped backend
@@ -3650,8 +3730,9 @@ export class TerminalManager {
           screenText
         ) || changed
       if (
-        result.session.profile === 'codex' &&
-        !result.session.providerSessionId
+        !result.session.providerSessionId &&
+        (result.session.profile === 'codex' || (result.session.profile === 'claude' &&
+          (runtime || claudeSelected.has(result.session.id))))
       ) {
         changed =
           (await this.discoverProviderSession(

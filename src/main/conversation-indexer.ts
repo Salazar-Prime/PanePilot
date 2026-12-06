@@ -13,6 +13,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { conversationsWithDescendants, matchingConversations } from '../shared/conversation-hierarchy'
 import { conversationDisplayWindow } from '../shared/conversation-messages'
 import { subagentHeader } from './codex-subagents'
+import { normalizeClaudeSessionId } from './claude-session-id'
 import type {
   ConversationDetail,
   ConversationMessage,
@@ -470,28 +471,15 @@ export class ConversationIndexer {
         providerSessionHint
       )
     }
+    let exactId: string | null
+    try { exactId = normalizeClaudeSessionId(providerSessionHint ?? undefined) } catch { return null }
+    if (!exactId || excludedIds.has(exactId)) return null
     const normalizedFolder = resolve(projectFolder)
-    const terminalTime = Date.parse(terminalCreatedAt)
-    const earliest = Number.isFinite(terminalTime) ? terminalTime - 10_000 : 0
-    return (
-      this.indexAll()
-        .filter((conversation) => {
-          const timestamp = Date.parse(conversation.updatedAt)
-          return (
-            conversation.provider === provider &&
-            !conversation.parentProviderSessionId &&
-            Boolean(conversation.providerSessionId) &&
-            !excludedIds.has(conversation.providerSessionId!) &&
-            resolve(conversation.workingDirectory) === normalizedFolder &&
-            (!Number.isFinite(timestamp) || timestamp >= earliest)
-          )
-        })
-        .sort((a, b) => {
-          const aTime = Date.parse(a.updatedAt)
-          const bTime = Date.parse(b.updatedAt)
-          return Math.abs(aTime - terminalTime) - Math.abs(bTime - terminalTime)
-        })[0]?.providerSessionId ?? null
-    )
+    const matches = this.indexAll().filter(conversation =>
+      conversation.provider === 'claude' && !conversation.parentProviderSessionId &&
+      conversation.providerSessionId?.toLowerCase() === exactId &&
+      resolve(conversation.workingDirectory) === normalizedFolder)
+    return matches.length === 1 ? exactId : null
   }
 
   private summaryFor(conversation: ParsedConversation, query = '', hiddenCount = 0): ConversationSummary {
