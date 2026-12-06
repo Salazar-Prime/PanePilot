@@ -1,4 +1,5 @@
 import { posix } from 'node:path'
+import { AGENT_STATE_OPTION } from './claude-hook-status'
 import type {
   LatexChatMode,
   LatexChatPurpose,
@@ -92,6 +93,8 @@ export interface ListedTmuxSession {
   paneCurrentCommand: string
   paneDead: boolean
   metadata: PanePilotTmuxMetadata | null
+  /** Raw hook-written agent state (Claude chats); absent when unset. */
+  agentState?: string
 }
 
 interface SessionMetadataContext {
@@ -264,7 +267,10 @@ export function tmuxSessionListFormat(): string {
     '#{pane_title}',
     '#{pane_current_command}',
     '#{pane_dead}',
-    ...PANEPILOT_TMUX_OPTION_KEYS.map((key) => `#{${key}}`)
+    ...PANEPILOT_TMUX_OPTION_KEYS.map((key) => `#{${key}}`),
+    // Written by hooks inside the chat, not by PanePilot; always last so a
+    // listing without it still parses.
+    `#{${AGENT_STATE_OPTION}}`
   ].join(TMUX_FORMAT_FIELD_SEPARATOR)
 }
 
@@ -427,7 +433,15 @@ export function parseTmuxSessionList(output: string): ListedTmuxSession[] {
       const fields = line.includes(TMUX_FORMAT_FIELD_SEPARATOR)
         ? line.split(TMUX_FORMAT_FIELD_SEPARATOR)
         : line.split(TMUX_FIELD_SEPARATOR)
-      if (fields.length !== expectedFields) return []
+      if (fields.length !== expectedFields && fields.length !== expectedFields + 1) return []
+      const agentStateValue =
+        fields.length > expectedFields ? (fields.pop() ?? '').trim() : ''
+      const agentState =
+        agentStateValue &&
+        agentStateValue.length <= 80 &&
+        !/[\u0000-\u001f\u007f]/.test(agentStateValue)
+          ? agentStateValue
+          : undefined
       const [
         tmuxId,
         name,
@@ -466,7 +480,8 @@ export function parseTmuxSessionList(output: string): ListedTmuxSession[] {
           paneTitle,
           paneCurrentCommand,
           paneDead: paneDeadValue === '1',
-          metadata: parseMetadata(values)
+          metadata: parseMetadata(values),
+          ...(agentState ? { agentState } : {})
         }
       ]
     })

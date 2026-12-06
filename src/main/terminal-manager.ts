@@ -42,6 +42,13 @@ import type { AsyncConversationIndexer } from './conversation-indexer-client'
 import { ProjectMetadataService } from './project-metadata-service'
 import { RemoteConversationIndexer } from './remote-conversation-indexer'
 import { acknowledgedAgentState, ScreenActivityDetector } from './screen-activity-detector'
+import {
+  AGENT_STATE_OPTION,
+  claudeHookMessage,
+  claudeHookSettings,
+  claudeHookTransition,
+  parseClaudeHookEvent
+} from './claude-hook-status'
 import { Store } from './store'
 import { captureTmuxPreview, TerminalPreviewReads } from './terminal-preview'
 import { TerminalOutputBuffer } from './terminal-output-buffer'
@@ -97,6 +104,12 @@ interface Runtime {
   finishParsing: (() => void) | null
   title: string
   detector: ScreenActivityDetector | null
+  /** Claude only: whether "esc to interrupt" was last visible on screen. */
+  claudeMarkerVisible?: boolean
+  /** Claude only: hooks report state (true), legacy chat (false), unknown (undefined). */
+  claudeHooks?: boolean
+  /** Claude only: identifies the latest scheduled hook-state read sequence. */
+  claudeHookRead?: number
   scanTimer: NodeJS.Timeout | null
   providerTimer: NodeJS.Timeout | null
   actionTimer: NodeJS.Timeout | null
@@ -407,11 +420,12 @@ function generatedTerminalName(value: string): string {
   return cleaned || 'PanePilot session'
 }
 
-function launchCommand(
+export function launchCommand(
   profile: LaunchProfile,
   customCommand: string | null,
   dangerous: boolean,
-  providerSessionReference: string | null = null
+  providerSessionReference: string | null = null,
+  claudeSettings: string | null = null
 ): string {
   if (profile === 'shell') return 'exec "${SHELL:-/bin/sh}" -l'
   if (profile === 'custom') {
@@ -425,14 +439,15 @@ function launchCommand(
     }
     return `exec codex${flag}${titleConfig}`
   }
+  const settings = claudeSettings ? ` --settings ${quote(claudeSettings)}` : ''
   const flag = dangerous ? ' --dangerously-skip-permissions' : ''
   if (providerSessionReference) {
-    return `exec claude${flag} --resume ${quote(providerSessionReference)}`
+    return `exec claude${settings}${flag} --resume ${quote(providerSessionReference)}`
   }
-  return `exec claude${flag}`
+  return `exec claude${settings}${flag}`
 }
 
-function interactiveLoginCommand(command: string): string {
+export function interactiveLoginCommand(command: string): string {
   return `exec "\${SHELL:-/bin/sh}" -lic ${quote(command)}`
 }
 
@@ -451,6 +466,9 @@ export class TerminalManager {
   private readonly claudeIdentityScanCursors = new Map<string, number>()
   private readonly remoteTmuxPaths = new Map<string, string>()
   private readonly codexQuestionScanCursors = new Map<string, number>()
+  /** Last Claude hook value seen per session, so one event applies once. */
+  private readonly claudeHookValues = new Map<string, string>()
+  private claudeHookReadSequence = 0
   private readonly pendingOutput = new Map<string, PendingOutput>()
   private readonly volatileOutput = new Map<string, TerminalOutputBuffer>()
   private readonly latexInlineExecWaiters = new Map<
@@ -494,6 +512,7 @@ export class TerminalManager {
     if (!this.store.getSessionWithoutOutput(sessionId)) {
       this.visibleViews.delete(sessionId)
       this.lastInteraction.delete(sessionId)
+      this.claudeHookValues.delete(sessionId)
       return
     }
     const views = this.visibleViews.get(sessionId) ?? new Set<string>()
@@ -2436,6 +2455,7 @@ export class TerminalManager {
       this.store.deleteSession(sessionId)
       this.visibleViews.delete(sessionId)
       this.lastInteraction.delete(sessionId)
+      this.claudeHookValues.delete(sessionId)
       this.powerSavingRevisions.delete(sessionId)
       this.discardPendingOutput(sessionId)
       const output = this.outputs.get(sessionId)
@@ -2518,15 +2538,19 @@ export class TerminalManager {
     commandOverride?: string
   ): Promise<void> {
     if (this.runtimes.has(session.id)) return
+    const tmuxPath =
+      session.backend === 'tmux' ? await this.tmuxPathForConnection(connection) : null
+    // Claude chats in tmux report their turn state through per-process hooks
+    // that write a tmux option; no user settings file is read or changed.
     const command =
       commandOverride ??
       launchCommand(
         session.profile,
         session.customCommand,
         session.dangerousMode,
-        resumeProvider ? session.providerSessionId : null
+        resumeProvider ? session.providerSessionId : null,
+        session.profile === 'claude' && tmuxPath ? claudeHookSettings(tmuxPath) : null
       )
-    if (session.backend === 'tmux') await this.tmuxPathForConnection(connection)
     this.ensureProjectLaunchable(session.projectId)
     if (this.shuttingDown) throw new Error('PanePilot is closing.')
     const child = await this.spawnTerminal(session, folder, connection, command, cols, rows, create)
@@ -2951,6 +2975,7 @@ export class TerminalManager {
       const questionVisible =
         codex && codexQueuedQuestionOnScreen(screenText)
       const fallbackState = runtime.detector?.inspect(screenText)
+      if (fallbackState && this.handleClaudeScreenState(runtime, latest, fallbackState)) return
       const nextState = codex && (questionVisible || latest.state === 'needs-input')
         ? codexStateFromPaneSnapshot(runtime.title, screenText, latest.state)
         : fallbackState
@@ -3536,6 +3561,127 @@ export class TerminalManager {
     })
   }
 
+  /**
+   * Attached tmux Claude chats: the screen marker gives an instant Working,
+   * and each marker change prompts a read of the hook-written tmux option for
+   * the turn's real outcome. Returns false to keep the legacy screen-only
+   * handling (PTY chats, and chats started before hooks were added).
+   */
+  private handleClaudeScreenState(
+    runtime: Runtime,
+    latest: TerminalSession,
+    screenState: AgentState
+  ): boolean {
+    if (
+      latest.profile !== 'claude' ||
+      latest.backend !== 'tmux' ||
+      !latest.tmuxName ||
+      runtime.claudeHooks === false
+    ) {
+      return false
+    }
+    const markerVisible = screenState === 'running'
+    if (markerVisible && latest.state !== 'needs-input' && latest.state !== 'running') {
+      this.changeState(latest, 'running', `${latest.name} is working.`)
+    }
+    if (markerVisible !== runtime.claudeMarkerVisible) {
+      runtime.claudeMarkerVisible = markerVisible
+      this.scheduleClaudeHookRead(runtime, markerVisible ? 'working' : 'stopped')
+    }
+    return true
+  }
+
+  /**
+   * Hooks run just before or after the screen changes, so read a few times
+   * until the turn's outcome appears. Reads happen only at marker changes,
+   * never as a steady poll; detached chats rely on regular discovery.
+   */
+  private scheduleClaudeHookRead(runtime: Runtime, cause: 'working' | 'stopped'): void {
+    const sequence = ++this.claudeHookReadSequence
+    runtime.claudeHookRead = sequence
+    const delays = cause === 'stopped' ? [300, 900, 2_500] : [400, 1_500]
+    const current = () =>
+      !this.shuttingDown &&
+      this.runtimes.get(runtime.session.id) === runtime &&
+      runtime.claudeHookRead === sequence
+    const attempt = (index: number): void => {
+      const timer = setTimeout(() => {
+        void (async () => {
+          if (!current()) return
+          const raw = await this.readClaudeHookValue(runtime)
+          if (!current()) return
+          const last = index === delays.length - 1
+          if (raw === '' || (raw == null && last && runtime.claudeHooks !== true)) {
+            // No hook value: a chat launched before hooks. Use the screen alone.
+            if (raw === '') runtime.claudeHooks = false
+            if (cause === 'stopped') this.applyLegacyClaudeStop(runtime.session.id)
+            return
+          }
+          if (raw != null) {
+            runtime.claudeHooks = true
+            this.applyClaudeHookValue(runtime.session.id, raw)
+            const state = parseClaudeHookEvent(raw)?.state
+            const latest = this.store.getSessionWithoutOutput(runtime.session.id)
+            const settled = cause === 'stopped'
+              ? state !== 'running'
+              : latest?.state !== 'needs-input'
+            if (settled) return
+          }
+          if (!last) attempt(index + 1)
+        })()
+      }, delays[index])
+      timer.unref()
+    }
+    attempt(0)
+  }
+
+  private applyLegacyClaudeStop(sessionId: string): void {
+    const latest = this.store.getSessionWithoutOutput(sessionId)
+    if (!latest || latest.state === 'needs-input') return
+    this.changeState(latest, 'needs-attention', `${latest.name} finished and needs your attention.`)
+  }
+
+  /** Reads the hook value; '' when unset, null when tmux could not be read. */
+  private async readClaudeHookValue(runtime: Runtime): Promise<string | null> {
+    const latest = this.store.getSessionWithoutOutput(runtime.session.id)
+    if (!latest?.tmuxName) return null
+    const connection = runtime.connection
+    const args = ['-u', 'display-message', '-p', '-t', `=${latest.tmuxName}:`, `#{${AGENT_STATE_OPTION}}`]
+    try {
+      if (connection.kind === 'local') {
+        if (!this.tmuxPath) return null
+        const result = await this.execCommand(this.tmuxPath, args, {
+          encoding: 'utf8', timeout: 2_000, maxBuffer: 16 * 1024
+        })
+        return result.stdout.trim()
+      }
+      const tmuxPath = this.remoteTmuxPaths.get(connection.id)
+      if (!tmuxPath) return null
+      const result = await this.execCommand('ssh', [
+        '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=3',
+        connection.sshAlias ?? connection.name,
+        `${quote(tmuxPath)} ${args.map(quote).join(' ')}`
+      ], { encoding: 'utf8', timeout: 5_000, maxBuffer: 16 * 1024 })
+      return result.stdout.trim()
+    } catch {
+      return null
+    }
+  }
+
+  /** Applies one observed hook value; each distinct value applies at most once. */
+  private applyClaudeHookValue(sessionId: string, raw: string | undefined): boolean {
+    const value = raw?.trim() ?? ''
+    if (!parseClaudeHookEvent(value)) return false
+    const latest = this.store.getSessionWithoutOutput(sessionId)
+    if (!latest || latest.profile !== 'claude' || latest.archived) return false
+    const previous = this.claudeHookValues.get(sessionId)
+    this.claudeHookValues.set(sessionId, value)
+    const next = claudeHookTransition(value, previous, latest.state)
+    if (!next || next === latest.state) return false
+    this.changeState(latest, next, claudeHookMessage(latest.name, next))
+    return true
+  }
+
   private applyCodexPaneSnapshot(
     session: TerminalSession,
     remote: ListedTmuxSession,
@@ -3729,6 +3875,9 @@ export class TerminalManager {
           listedSession,
           screenText
         ) || changed
+      if (result.session.profile === 'claude' && !listedSession.paneDead) {
+        changed = this.applyClaudeHookValue(result.session.id, listedSession.agentState) || changed
+      }
       if (
         !result.session.providerSessionId &&
         (result.session.profile === 'codex' || (result.session.profile === 'claude' &&

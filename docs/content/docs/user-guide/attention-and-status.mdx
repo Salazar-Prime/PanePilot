@@ -10,10 +10,10 @@ model includes seven states:
 | Internal state | UI label | Meaning in the current implementation |
 | --- | --- | --- |
 | `idle` | Ready | The session is open and not currently detected as working |
-| `running` | Working | A Codex or Claude working marker is visible |
-| `needs-input` | Needs input | Codex reports an action-required title or PanePilot detects a live queued question |
-| `response-ready` | Response ready | A remote Codex pane returns to Ready after Working |
-| `needs-attention` | Needs attention | A previously visible working marker disappeared |
+| `running` | Working | A Codex or Claude working marker is visible, or a Claude hook reports work |
+| `needs-input` | Needs input | Codex reports an action-required title or a live queued question, or Claude is waiting on a permission prompt, a question dialog, or ended its turn with a question |
+| `response-ready` | Response ready | A Codex pane returns to Ready after Working, or a Claude turn finished without a question |
+| `needs-attention` | Needs attention | A Claude turn failed with an error, or (older chats) a working marker disappeared |
 | `completed` | Stopped | The terminal process or tmux session ended normally or was stopped |
 | `error` | Error | The terminal exited with a non-zero code |
 
@@ -56,6 +56,35 @@ successful capture without the footer clears this queued-question alert back to 
 pane-title state. Failed or skipped captures cannot clear it, and stronger explicit
 approval-required evidence remains sticky. Submitting terminal input alone does not
 clear the alert.
+
+## Claude chats
+
+Claude chats that PanePilot starts in tmux report their own state through Claude Code
+hooks. The hooks are added only to that Claude process, with `--settings`; your Claude
+settings files are not changed.
+
+- **Working:** you submit a prompt, or a tool finishes after you answer.
+- **Needs input:** Claude shows a permission prompt, asks a question with options, asks
+  you to approve a plan, or ends its reply with a question.
+- **Response ready:** the turn finished without a question.
+- **Needs attention:** the turn stopped because of an error, such as an API failure.
+- **Ready:** you pressed Esc, or the chat started, resumed, or was cleared.
+
+This works for background tabs, SSH hosts, and chats opened from another computer,
+because the state is stored in the chat's tmux session. Open tabs switch to Working as
+soon as the spinner appears. Background chats update on the next discovery pass, every
+15 seconds or so.
+
+Claude chats started before this feature keep the older screen-based behavior: Working
+while the spinner shows, then Needs attention when it disappears. Use **Force reload**
+to restart one with hooks; it resumes the same conversation.
+
+To show the same state in your Claude status line, read the tmux option
+`@panepilot_agent_state` for `$TMUX_PANE`. Its first word is the state:
+
+```bash
+tmux display-message -p -t "$TMUX_PANE" '#{@panepilot_agent_state}'
+```
 
 ## Where status appears
 

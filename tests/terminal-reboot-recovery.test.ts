@@ -276,7 +276,8 @@ describe('terminal reboot recovery', () => {
     await instance.prepareLocalSessionsAfterReboot(Date.now() + 60_000)
     await instance.attach(waiting.id, 100, 30)
     const command = vi.mocked(pty.spawn).mock.calls[0][1]?.at(-1)
-    expect(command).toContain(`exec claude --resume '${providerId}'`)
+    expect(command).toContain('exec claude --settings ')
+    expect(command).toContain(`--resume '${providerId}'`)
     expect(command).not.toContain('--dangerously-skip-permissions')
   })
 

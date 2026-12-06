@@ -185,8 +185,8 @@ Important lifecycle rules:
 - Provider `Stop` examines `last_assistant_message`:
   - A direct trailing question or explicit confirmation request becomes `needs-input`.
   - Otherwise it becomes `response-ready`.
-- `PermissionRequest` always becomes `needs-input`.
-- Claude `Notification` events for `permission_prompt` and `idle_prompt` become `needs-input`.
+- Claude permission prompts (`Notification` `permission_prompt`/`elicitation_dialog`) and its `AskUserQuestion`/`ExitPlanMode` dialogs become `needs-input`.
+- Claude `idle_prompt` fires about a minute after any finished turn, so it never means input is needed. It only clears a stale `running` left by an interrupt on releases without the `Interrupt` event.
 - `needs-input` is sticky. It must not be replaced by an unrelated `Stop` or screen update. It clears only when terminal input is submitted or a later structured event proves execution continued. Codex's queued-footer alert is the visibility-based exception described below.
 - An open shell terminal must never cause an LLM-specific working indicator.
 - `completed` means the terminal ended. It does not mean merely that one answer finished.
@@ -242,8 +242,7 @@ Every new capability that crosses the Electron boundary must be updated in all o
 - `src/renderer/src/lib/latexCodeMirrorLanguage.ts`: MIT TeX mode plus PanePilot-authored completions and environment folding; no Overleaf code or grammar is vendored.
 - `src/renderer/src/components/LatexAgentPane.tsx`: project/section chat selection, Ask/Edit modes, prompt composer, and tmux transcript.
 - `src/renderer/src/projectTypeRegistry.ts`: renderer project-type definitions and workspace dispatch.
-- `scripts/agent-event-hook.mjs`: no-op-outside-PanePilot hook bridge.
-- `scripts/install-agent-hooks.mjs`: additive user-level hook installer with backups.
+- `src/main/claude-hook-status.ts`: per-launch Claude hook settings, the POSIX hook script that writes `@panepilot_agent_state`, and the event-to-state rules.
 
 ### Storage
 
@@ -354,6 +353,31 @@ context but is not by itself proof that a turn is running. Local and legacy sess
 continue to use the narrow rendered-screen fallback.
 
 Remote provider session IDs and conversation archives remain on their SSH host. PanePilot queries them read-only with Python 3, filters by the remote project working directory on that host, and transfers only normalized conversation data. Remote archives must never be mistaken for local `~/.codex` or `~/.claude` data.
+
+## Claude lifecycle hooks
+
+Claude has no pane-title state like Codex, so PanePilot starts every tmux-backed Claude chat (ordinary terminals and LaTeX writing chats, including resumes through Force reload and recovery) with `claude --settings '<json>'`. Those hooks exist only in that Claude process. PanePilot never reads or edits the user's Claude settings files, and Claude merges these hooks with the user's own. PTY-fallback chats get no hooks.
+
+Each hook runs one quiet POSIX `sh` script that writes the session-scoped tmux option `@panepilot_agent_state` as `<state> <unix-seconds> <hook-pid>`. It always consumes its payload, prints nothing (SessionStart and UserPromptSubmit output would otherwise reach the model), exits 0, and needs only `sh`, `awk`, `date` and the absolute tmux path resolved at launch. That works the same over SSH.
+
+| Claude event | Recorded state |
+| --- | --- |
+| `SessionStart` (startup, resume, clear) | `idle` |
+| `UserPromptSubmit`, `PostToolUse` | `running` |
+| `PreToolUse` for `AskUserQuestion`/`ExitPlanMode`; `Notification` `permission_prompt`/`elicitation_dialog` | `needs-input` |
+| `Stop` | `needs-input` when the final non-empty line of `last_assistant_message`, skipping at most eight trailing list items and markdown closers, ends with `?`; otherwise `response-ready` |
+| `StopFailure` | `needs-attention` |
+| `Interrupt` (Esc, denial, rewind) | `idle` |
+| `Notification` `idle_prompt` | `idle`, only when the current value is `running` |
+
+The option is read the same way PanePilot already reads tmux:
+- **Discovery:** the session list format appends `#{@panepilot_agent_state}` as its last field, so every local and SSH discovery pass sees detached chats.
+- **Attached tabs:** the existing "esc to interrupt" screen marker sets Working instantly. Each marker change triggers a short bounded series of exact-session reads (`display-message`, never a steady poll) for the turn's outcome.
+- **Older chats:** tabs whose option is empty (chats started before this feature, or Claude releases that reject the settings) keep the screen-only Needs attention fallback.
+
+`claudeHookTransition` applies each distinct value once per PanePilot process. After a restart, it adopts a finished/failed outcome only when SQLite still shows the turn as active. Acknowledging a response is therefore never undone by the next poll. `needs-input` stays sticky until a later hook event (for example `PostToolUse` after an approval) proves work resumed.
+
+Users may show the same value in a Claude status line by reading `#{@panepilot_agent_state}` for `$TMUX_PANE`.
 
 ## Dangerous agent mode
 
@@ -563,7 +587,6 @@ Do not implement the writing type until these decisions are answered.
 - Continue splitting the single CSS file into project-type/capability modules.
 - Add formal unit and integration tests.
 - Add SQLite FTS when conversation volume warrants it.
-- Add packaged-app-safe hook installation; the current hook command references the development checkout.
 - Add project deletion and connection health diagnostics.
 - Improve remote repository discovery.
 - Decide and implement the writing project model.

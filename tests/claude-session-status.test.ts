@@ -12,6 +12,11 @@ describe('Claude live footer identity', () => {
     expect(claudeSessionIdFromScreen(`Sonnet 5.0 │ Session ID: ${ID}`)).toBe(ID)
     expect(claudeSessionIdFromScreen(`Claude │ context: 30% used │ week: 61% left │ ${ID}`)).toBe(ID)
   })
+  it('reads footers that show the hook-reported agent state', () => {
+    for (const state of ['working', 'needs input', 'done', 'error', 'idle']) {
+      expect(claudeSessionIdFromScreen(`Opus 5.5 │ ${state} │ xhigh │ C 30% used │ W 61% left │ ${ID}`)).toBe(ID)
+    }
+  })
   it('accepts an intact UUID wrapped onto the next footer row', () => {
     expect(claudeSessionIdFromScreen(`Opus 5.5 │ xhigh │ C 30% used │ W 61% left\n  ${ID}\n`)).toBe(ID)
   })
