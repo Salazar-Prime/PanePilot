@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.21.0 — 2026-12-07
+
+This release adds a LaTeX editor preview and linked-project shortcuts, and improves
+Claude chat recovery and status tracking.
+
+- Try **LaTeX editor · Preview** in Manuscript for CodeMirror editing, project
+  citation/reference suggestions, folding, and locally rendered math previews.
+  Classic remains the default. **Show in PDF** navigates from either editor to
+  the displayed PDF using SyncTeX; recompile once to generate its data and ensure
+  `synctex` is installed on the project machine. PDF-to-source navigation is not included.
+- Link LaTeX projects beneath a terminal project in the sidebar, including projects
+  on other connections. These client-local shortcuts open an independent project;
+  removing a link does not remove files, chats, or the linked project.
+- Resume a Claude chat by its full session UUID in New terminal. Fresh chats use
+  the live status footer for exact conversation identity rather than guessing
+  from archive timestamps. New tmux-backed Claude launches report working,
+  input-needed, finished, and failed turns through process-scoped hooks without
+  editing Claude settings files. Existing chats gain hooks through Force reload.
+
+The v0.21.0 desktop build supports Apple silicon Macs on macOS 12 or newer. It is
+ad-hoc signed and not Apple-notarized. Signed Sparkle updates are available to
+PanePilot v0.16.0 and newer; installation and restart always require user action.
+
 ## 0.20.3 — 2026-12-04
 
 This release fixes LaTeX compilation for projects that use a configured PDF engine.
