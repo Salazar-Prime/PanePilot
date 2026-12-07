@@ -32,10 +32,9 @@ import { CodexSubagentReader } from './codex-subagents'
 import {
   createLocalDirectory,
   createLocalFile,
-  downloadLocalFile,
-  listLocalFiles,
-  openLocalPath,
-  previewLocalFile,
+  downloadLocalFileAsync,
+  listLocalFilesAsync,
+  openLocalPathAsync,
   previewLocalFileAsync,
   resolveLocalFilePath,
   renameLocalEntry,
@@ -724,7 +723,7 @@ function registerIpc(): void {
     const connection = store.getConnection(project.connectionId)
     if (!connection) throw new Error('Project connection not found.')
     return connection.kind === 'local'
-      ? listLocalFiles(project.folder, relativePath)
+      ? listLocalFilesAsync(project.folder, relativePath)
       : listRemoteFilesAsync(connection.sshAlias!, project.folder, relativePath)
   })
 
@@ -818,7 +817,7 @@ function registerIpc(): void {
     const connection = store.getConnection(project.connectionId)
     if (!connection) throw new Error('Project connection not found.')
     return connection.kind === 'local'
-      ? previewLocalFile(project.folder, relativePath)
+      ? previewLocalFileAsync(project.folder, relativePath)
       : previewRemoteFileAsync(connection.sshAlias!, project.folder, relativePath)
   })
   ipcMain.handle('files:open', async (_event, projectId: string, relativePath: string) => {
@@ -827,7 +826,7 @@ function registerIpc(): void {
     const connection = store.getConnection(project.connectionId)
     if (!connection) throw new Error('Project connection not found.')
     return connection.kind === 'local'
-      ? openLocalPath(project.folder, relativePath)
+      ? openLocalPathAsync(project.folder, relativePath)
       : openRemotePath(connection.sshAlias!, project.folder, relativePath)
   })
   ipcMain.handle(
@@ -862,7 +861,7 @@ function registerIpc(): void {
       })
       if (result.canceled || !result.filePath) return false
       if (connection.kind === 'local') {
-        downloadLocalFile(project.folder, relativePath, result.filePath)
+        await downloadLocalFileAsync(project.folder, relativePath, result.filePath)
       } else {
         await downloadRemoteFile(
           connection.sshAlias!,

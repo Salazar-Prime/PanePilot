@@ -1,5 +1,4 @@
 import {
-  copyFileSync,
   constants,
   closeSync,
   existsSync,
@@ -9,7 +8,6 @@ import {
   promises as fs,
   readFileSync,
   readSync,
-  readdirSync,
   realpathSync,
   renameSync,
   statSync,
@@ -24,6 +22,7 @@ const TEXT_PREVIEW_LIMIT = 1024 * 1024
 const IMAGE_PREVIEW_LIMIT = 5 * 1024 * 1024
 const SEARCH_RESULT_LIMIT = 200
 const SEARCH_SCAN_LIMIT = 20_000
+const LIST_ENTRY_CONCURRENCY = 32
 const IMAGE_MIME_TYPES: Record<string, string> = {
   '.avif': 'image/avif',
   '.bmp': 'image/bmp',
@@ -35,13 +34,29 @@ const IMAGE_MIME_TYPES: Record<string, string> = {
   '.webp': 'image/webp'
 }
 
+function insideRoot(realRoot: string, candidate: string): boolean {
+  return candidate === realRoot || candidate.startsWith(`${realRoot}${sep}`)
+}
+
 function boundedPath(root: string, requested = '.'): string {
   const realRoot = realpathSync(root)
   const candidate = realpathSync(resolve(realRoot, requested))
-  if (candidate !== realRoot && !candidate.startsWith(`${realRoot}${sep}`)) {
+  if (!insideRoot(realRoot, candidate)) {
     throw new Error('The requested path is outside the project folder.')
   }
   return candidate
+}
+
+async function boundedPathAsync(
+  root: string,
+  requested = '.'
+): Promise<{ realRoot: string; path: string }> {
+  const realRoot = await fs.realpath(root)
+  const path = await fs.realpath(resolve(realRoot, requested))
+  if (!insideRoot(realRoot, path)) {
+    throw new Error('The requested path is outside the project folder.')
+  }
+  return { realRoot, path }
 }
 
 function validatedEntryName(rawName: string): string {
@@ -70,34 +85,45 @@ export function resolveLocalFilePath(root: string, requested: string): string {
   return filePath
 }
 
-export function listLocalFiles(root: string, requested = '.'): FileEntry[] {
-  const realRoot = realpathSync(root)
-  const directory = boundedPath(root, requested)
-  if (!statSync(directory).isDirectory()) throw new Error('The requested path is not a directory.')
+/**
+ * Lists one project folder without blocking the main process: a folder with
+ * thousands of entries would otherwise stall terminal output and every other
+ * IPC reply while each entry is resolved. The project root is resolved once
+ * and entry checks run with bounded concurrency.
+ */
+export async function listLocalFilesAsync(root: string, requested = '.'): Promise<FileEntry[]> {
+  const { realRoot, path: directory } = await boundedPathAsync(root, requested)
+  if (!(await fs.stat(directory)).isDirectory()) throw new Error('The requested path is not a directory.')
 
-  return readdirSync(directory)
+  const names = (await fs.readdir(directory))
     .filter((name) => name !== '.git' && name !== 'node_modules')
-    .flatMap((name): FileEntry[] => {
-      const rawPath = resolve(directory, name)
+  const entries: FileEntry[] = []
+  let next = 0
+  const readEntries = async (): Promise<void> => {
+    while (next < names.length) {
+      const name = names[next++]
       try {
-        const target = boundedPath(root, relative(realRoot, rawPath))
-        const stat = lstatSync(target)
-        return [
-          {
-            name,
-            path: relative(realRoot, target) || '.',
-            kind: stat.isDirectory() ? 'directory' : 'file',
-            size: stat.isFile() ? stat.size : null
-          }
-        ]
+        const target = await fs.realpath(resolve(directory, name))
+        if (!insideRoot(realRoot, target)) continue
+        const stat = await fs.lstat(target)
+        entries.push({
+          name,
+          path: relative(realRoot, target) || '.',
+          kind: stat.isDirectory() ? 'directory' : 'file',
+          size: stat.isFile() ? stat.size : null
+        })
       } catch {
-        return []
+        // Broken links and entries removed during the scan are not listed.
       }
-    })
-    .sort((a, b) => {
-      if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1
-      return a.name.localeCompare(b.name)
-    })
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.min(LIST_ENTRY_CONCURRENCY, names.length) }, readEntries)
+  )
+  return entries.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'directory' ? -1 : 1
+    return a.name.localeCompare(b.name)
+  })
 }
 
 export async function searchLocalFiles(
@@ -225,15 +251,15 @@ export async function previewLocalFileAsync(root: string, requested: string): Pr
   } finally { await descriptor.close() }
 }
 
-export function openLocalPath(root: string, requested: string): FileOpenResult {
-  const target = boundedPath(root, requested)
-  const stat = statSync(target)
+export async function openLocalPathAsync(root: string, requested: string): Promise<FileOpenResult> {
+  const { path: target } = await boundedPathAsync(root, requested)
+  const stat = await fs.stat(target)
   if (stat.isDirectory()) {
     return {
       kind: 'directory',
       path: requested,
       directoryPath: requested,
-      entries: listLocalFiles(root, requested),
+      entries: await listLocalFilesAsync(root, requested),
       preview: null
     }
   }
@@ -241,13 +267,11 @@ export function openLocalPath(root: string, requested: string): FileOpenResult {
     throw new Error(`The requested path is not a file or directory: ${requested}`)
   }
   const directoryPath = dirname(requested) || '.'
-  return {
-    kind: 'file',
-    path: requested,
-    directoryPath,
-    entries: listLocalFiles(root, directoryPath),
-    preview: previewLocalFile(root, requested)
-  }
+  const [entries, preview] = await Promise.all([
+    listLocalFilesAsync(root, directoryPath),
+    previewLocalFileAsync(root, requested)
+  ])
+  return { kind: 'file', path: requested, directoryPath, entries, preview }
 }
 
 export function writeLocalFile(root: string, requested: string, content: string): void {
@@ -335,14 +359,15 @@ export function renameLocalEntry(
   return relativeProjectPath(root, target)
 }
 
-export function downloadLocalFile(
+/** Copies off the main thread, so a multi-gigabyte download cannot freeze the window. */
+export async function downloadLocalFileAsync(
   root: string,
   requested: string,
   destination: string
-): void {
-  const filePath = boundedPath(root, requested)
-  if (!statSync(filePath).isFile()) {
+): Promise<void> {
+  const { path: filePath } = await boundedPathAsync(root, requested)
+  if (!(await fs.stat(filePath)).isFile()) {
     throw new Error('The requested path is not a file.')
   }
-  copyFileSync(filePath, destination)
+  await fs.copyFile(filePath, destination)
 }

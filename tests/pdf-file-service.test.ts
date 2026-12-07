@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it } from 'vitest'
 import { readProjectPdf, validatePdfPath } from '../src/main/pdf-file-service'
-import { openLocalPath, previewLocalFile, previewLocalFileAsync } from '../src/main/file-service'
+import { openLocalPathAsync, previewLocalFile, previewLocalFileAsync } from '../src/main/file-service'
 import { openRemotePath, previewRemoteFileAsync } from '../src/main/remote-file-service'
 import { PDF_PREVIEW_LIMIT } from '../src/shared/pdf'
 import type { Connection } from '../src/shared/types'
@@ -47,7 +47,7 @@ describe.each([local, remote])('project PDF reads on $kind', (connection) => {
       ? previewLocalFile(project, 'paper.PDF') : await previewRemoteFileAsync('pdf-fixture', project, 'paper.PDF')
     expect(preview).toMatchObject({ content: '', binary: true, truncated: false, imageDataUrl: null })
     const opened = connection.kind === 'local'
-      ? openLocalPath(project, 'paper.PDF') : await openRemotePath('pdf-fixture', project, 'paper.PDF')
+      ? await openLocalPathAsync(project, 'paper.PDF') : await openRemotePath('pdf-fixture', project, 'paper.PDF')
     expect(opened.preview).toEqual(preview)
     if (connection.kind === 'local') expect(await previewLocalFileAsync(project, 'paper.PDF')).toEqual(preview)
   })
