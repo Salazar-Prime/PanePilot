@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.21.1 — 2026-12-07
+
+This patch fixes Claude chats failing to start over SSH.
+
+- Shortens the Claude launch command to fit tmux's command limit while retaining
+  status tracking, session identity, and permission-mode settings.
+- After updating the PanePilot client making the SSH connection, use **Force reload**
+  on a failed new-chat tab to retry. PanePilot on the remote host does not need an update.
+
 ## 0.21.0 — 2026-12-07
 
 This release adds a LaTeX editor preview and linked-project shortcuts, and improves
