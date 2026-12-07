@@ -5,7 +5,7 @@ import {
   BrowserWindow,
   clipboard,
   dialog,
-  ipcMain,
+  ipcMain as electronIpcMain,
   powerMonitor,
   protocol,
   shell
@@ -73,6 +73,7 @@ import { TerminalDropService } from './terminal-drop-service'
 import { AppUpdateService } from './app-update-service'
 import { PowerSavingService } from './power-saving-service'
 import { HTML_PREVIEW_SCHEME, HTML_PREVIEW_PRIVILEGES, InteractiveHtmlPreviewService, guardInteractiveHtmlNavigation, isInteractiveHtmlUrl } from './html-interactive-preview'
+import { appDocument, isAppDocumentUrl, isTrustedIpcSender } from './window-security'
 import type { OpenInteractiveHtmlInput } from '../shared/types'
 
 protocol.registerSchemesAsPrivileged([{ scheme: HTML_PREVIEW_SCHEME, privileges: HTML_PREVIEW_PRIVILEGES }])
@@ -116,6 +117,35 @@ const appIconPath = app.isPackaged
   ? join(process.resourcesPath, 'icon.png')
   : join(__dirname, '../../build/icon.png')
 const ownsSingleInstanceLock = app.requestSingleInstanceLock()
+const rendererFile = join(__dirname, '../renderer/index.html')
+const rendererDevServerUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL ? process.env.ELECTRON_RENDERER_URL : null
+const rendererDocument = appDocument(rendererFile, rendererDevServerUrl)
+
+// Every application channel is registered through this wrapper, so a handler
+// cannot forget the check: requests are honoured only from the main frame of
+// the main window while it shows PanePilot's own document. The bridge gives
+// full terminal and file access, so a foreign page must never reach it.
+const ipcMain = {
+  handle(
+    channel: string,
+    listener: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown
+  ): void {
+    electronIpcMain.handle(channel, (event, ...args) => {
+      if (!isTrustedIpcSender(rendererDocument, mainWindow?.webContents, event)) {
+        throw new Error('PanePilot ignored a request that did not come from its own window.')
+      }
+      return listener(event, ...args)
+    })
+  },
+  on(
+    channel: string,
+    listener: (event: Electron.IpcMainEvent, ...args: any[]) => void
+  ): void {
+    electronIpcMain.on(channel, (event, ...args) => {
+      if (isTrustedIpcSender(rendererDocument, mainWindow?.webContents, event)) listener(event, ...args)
+    })
+  }
+}
 
 async function openExternalWebUrl(rawUrl: string): Promise<void> {
   const url = normalizeOptionalWebUrl(rawUrl, 'External URL')
@@ -153,6 +183,7 @@ function createWindow(): void {
     mainWindow?.webContents.setIgnoreMenuShortcuts(false)
   })
   const windowContents = mainWindow.webContents
+  const staysInApp = (url: string): boolean => isAppDocumentUrl(rendererDocument, url)
   let rendererOwnerId = ++rendererOwnerSequence
   rendererOwners.set(windowContents, rendererOwnerId)
   const discardRendererResources = (renewOwner: boolean): void => {
@@ -165,7 +196,9 @@ function createWindow(): void {
     })
   }
   mainWindow.webContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) discardRendererResources(true)
+    // This fires before will-navigate, also for a navigation the lock below
+    // then cancels. Only a navigation that proceeds replaces the document.
+    if (details.isMainFrame && !details.isSameDocument && staysInApp(details.url)) discardRendererResources(true)
   })
   mainWindow.webContents.on('render-process-gone', () => {
     discardRendererResources(true)
@@ -173,7 +206,16 @@ function createWindow(): void {
   mainWindow.webContents.once('destroyed', () => {
     discardRendererResources(false)
   })
-  guardInteractiveHtmlNavigation(mainWindow.webContents, interactiveHtml)
+  // The window only ever shows PanePilot's own document. A link, form, image
+  // map, script, or dropped file must not replace it with a page that would
+  // then inherit the preload bridge. Programmatic loads and reloads are not
+  // affected; links meant for a browser go through openExternalWebUrl.
+  const keepAppDocument = (event: Electron.Event, url: string, mainFrame: boolean): void => {
+    if (mainFrame && !staysInApp(url)) event.preventDefault()
+  }
+  mainWindow.webContents.on('will-navigate', (event) => keepAppDocument(event, event.url, true))
+  mainWindow.webContents.on('will-redirect', (event) => keepAppDocument(event, event.url, event.isMainFrame))
+  guardInteractiveHtmlNavigation(mainWindow.webContents, interactiveHtml, staysInApp)
   mainWindow.webContents.setWindowOpenHandler(({ url, referrer }) => {
     if (isInteractiveHtmlUrl(referrer.url) || isInteractiveHtmlUrl(url)) return { action: 'deny' }
     void openExternalWebUrl(url).catch((error) => {
@@ -182,10 +224,10 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
-  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
-    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  if (rendererDevServerUrl) {
+    void mainWindow.loadURL(rendererDevServerUrl)
   } else {
-    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    void mainWindow.loadFile(rendererFile)
   }
 }
 

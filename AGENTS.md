@@ -214,6 +214,8 @@ Every new capability that crosses the Electron boundary must be updated in all o
 4. `src/renderer/env.d.ts`.
 5. Renderer consumer.
 
+The main window is locked to PanePilot's own document: the bundled renderer file, or the dev-server origin in development. `will-navigate` and `will-redirect` cancel every other main-frame navigation, so a link, form, image map, script, or dropped file cannot replace the UI with a page that would inherit the preload bridge. Links meant for a browser go through the validated external-URL path; Markdown routes image-map `<area>` links the same way as `<a>`. Every application IPC channel is registered through the guarded `ipcMain` wrapper in `src/main/index.ts`, which honours requests only from the main frame of the main window while it shows that document. Never register a handler on Electron's `ipcMain` directly. `did-start-navigation` also fires for a navigation the lock then cancels, so renderer-resource cleanup (terminal output consumers, PDF snapshot owners, interactive HTML previews) runs only for navigations that proceed; a cancelled attempt must leave the live window fully working. `src/main/window-security.ts` holds the document and sender rules. `tests/window-security.test.ts`, the image-map case in `scripts/test-markdown-preview-ui.mjs`, and the navigation step of the desktop workflow cover them.
+
 ### Important files
 
 - `src/renderer/components/App.tsx`: application shell, connection/project sidebar, project header, History UI, and Files UI.

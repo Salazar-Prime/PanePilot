@@ -93,7 +93,8 @@ export function MarkdownPreview({
   function handleClick(event: React.MouseEvent<HTMLDivElement>): void {
     const clicked = event.target
     if (!(clicked instanceof Element)) return
-    const link = clicked.closest<HTMLAnchorElement>('a')
+    // Image-map areas are links too; unrouted, they would navigate the window.
+    const link = clicked.closest<HTMLAnchorElement | HTMLAreaElement>('a, area')
     if (!link || !event.currentTarget.contains(link)) return
     const href = link.dataset.markdownHref ?? link.getAttribute('href') ?? ''
     const target = resolveMarkdownTarget(path, href)

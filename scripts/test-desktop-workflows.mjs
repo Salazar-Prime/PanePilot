@@ -292,6 +292,26 @@ async function runFixture() {
     await api(`terminals.write(${JSON.stringify(session.id)},${JSON.stringify("printf 'WORKFLOW_%s_OK\\n' TERMINAL\r")})`)
     await waitFor('document.querySelector(".xterm-rows")?.textContent.includes("WORKFLOW_TERMINAL_OK")', 'real PTY output through production main/preload into xterm')
     steps.push('Real isolated tmux shell and PTY output rendered through production IPC.')
+    // The production window must never leave PanePilot's own document: a page
+    // that replaced it would inherit the preload bridge to terminals and files.
+    // A cancelled attempt must also leave the live document's terminal attached.
+    const appDocumentUrl = window.webContents.getURL()
+    const committedNavigations = []
+    const recordNavigation = (_event, url) => committedNavigations.push(url)
+    window.webContents.on('did-navigate', recordNavigation)
+    await evaluate('window.fixtureLiveDocument=true')
+    for (const destination of ['https://navigation.invalid/landing', pathToFileURL(join(temp, 'standalone.md')).href]) {
+      await evaluate(`(()=>{const link=document.createElement('a');link.href=${JSON.stringify(destination)};document.body.append(link);link.click();link.remove()})()`)
+      await evaluate(`location.assign(${JSON.stringify(destination)})`)
+    }
+    await delay(300)
+    window.webContents.off('did-navigate', recordNavigation)
+    assert.deepEqual(committedNavigations, [], 'Links and scripts cannot navigate the application window')
+    assert.equal(window.webContents.getURL(), appDocumentUrl)
+    assert.equal(await evaluate('window.fixtureLiveDocument'), true, 'The same renderer document stays alive')
+    await api(`terminals.write(${JSON.stringify(session.id)},${JSON.stringify("printf 'WORKFLOW_%s_OK\\n' NAVIGATION\r")})`)
+    await waitFor('document.querySelector(".xterm-rows")?.textContent.includes("WORKFLOW_NAVIGATION_OK")', 'Terminal output keeps flowing after cancelled navigations')
+    steps.push('Link clicks and scripted navigations to web and file URLs leave the production window on its own document, with its bridge and attached terminal still working.')
     const renameCallsBefore = isolation.calls.length
     await api(`terminals.rename(${JSON.stringify(session.id)},'Workflow renamed 🛠')`)
     await waitFor('document.querySelector(".terminal-tab")?.textContent.includes("Workflow renamed 🛠")', 'Rename metadata refreshes the actual tab')

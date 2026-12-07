@@ -150,7 +150,23 @@ if (!process.versions.electron) {
       assert.deepEqual(await evaluate(`window.opened`), { path: 'guide.md', fragment: 'step' })
       assert.equal(requests.every(url => url.startsWith('https://example.invalid/')), true)
       assert.equal(await evaluate(`window.globalReads.peak`), 3)
-      process.stdout.write('Markdown preview passed: 500 refs, shared three-read concurrency across navigation/split panes, 16-image/16 MiB admission, dedupe, oversized/repeated results, cancellation, stale project/path results, sanitization and links.\n')
+
+      // An image-map area is a link without an <a>. A real click must be routed
+      // like any other link instead of navigating the application window.
+      const documentUrl = window.webContents.getURL()
+      let navigations = 0
+      window.webContents.on('will-navigate', () => { navigations++ })
+      await evaluate(`window.external=undefined;window.showImageMap()`)
+      await waitFor(`document.querySelector('#mapped')?.hasAttribute('src') && !!document.querySelector('area[href]')`)
+      const mapped = await evaluate(`(()=>{const box=document.querySelector('#mapped').getBoundingClientRect();return {x:Math.round(box.left+box.width/2),y:Math.round(box.top+box.height/2)}})()`)
+      window.webContents.sendInputEvent({ type: 'mouseDown', x: mapped.x, y: mapped.y, button: 'left', clickCount: 1 })
+      window.webContents.sendInputEvent({ type: 'mouseUp', x: mapped.x, y: mapped.y, button: 'left', clickCount: 1 })
+      await waitFor(`window.external==='https://example.com/mapped'`)
+      await delay(100)
+      assert.equal(navigations, 0, 'Image-map links never start a window navigation')
+      assert.equal(window.webContents.getURL(), documentUrl)
+      assert.equal(requests.every(url => url.startsWith('https://example.invalid/')), true)
+      process.stdout.write('Markdown preview passed: 500 refs, shared three-read concurrency across navigation/split panes, 16-image/16 MiB admission, dedupe, oversized/repeated results, cancellation, stale project/path results, sanitization, links and image-map routing.\n')
       window.destroy()
       app.exit(0)
     } catch (error) {
@@ -186,5 +202,6 @@ function fixture() {
     window.release=id=>window.records[id].pending.splice(0).forEach(done=>done());
     window.stats=id=>{const {reads,completed,peak}=window.records[id];return {reads,completed,peak}};
     window.unmount=()=>root.render(null);
-    window.showCompatibility=()=>window.show('compatibility',{content:'<script>window.hacked=true</script><iframe src="https://example.invalid/frame"></iframe>\\n<input type="checkbox">\\n<img src="'+pixel+'" onerror="window.hacked=true" srcset="https://example.invalid/evil 2x">\\n\\n![Secure](https://example.invalid/image.png)\\n![Blocked](http://example.invalid/image.png)\\n<a id="safe-link" href="https://example.com/docs">External</a> <a id="project-link" href="guide.md#step">Project</a>'});`
+    window.showCompatibility=()=>window.show('compatibility',{content:'<script>window.hacked=true</script><iframe src="https://example.invalid/frame"></iframe>\\n<input type="checkbox">\\n<img src="'+pixel+'" onerror="window.hacked=true" srcset="https://example.invalid/evil 2x">\\n\\n![Secure](https://example.invalid/image.png)\\n![Blocked](http://example.invalid/image.png)\\n<a id="safe-link" href="https://example.com/docs">External</a> <a id="project-link" href="guide.md#step">Project</a>'});
+    window.showImageMap=()=>window.show('image-map',{content:'<img id="mapped" src="'+pixel+'" width="300" height="200" usemap="#fixture-map"><map name="fixture-map"><area shape="rect" coords="0,0,300,200" href="https://example.com/mapped"></map>'});`
 }

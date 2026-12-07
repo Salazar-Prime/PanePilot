@@ -165,7 +165,16 @@ export class InteractiveHtmlPreviewService {
   }
 }
 
-export function guardInteractiveHtmlNavigation(contents: WebContents, service: InteractiveHtmlPreviewService): void {
+/**
+ * `proceeds` says whether a main-frame navigation will really replace the
+ * document. `did-start-navigation` also fires for navigations a later guard
+ * cancels, and those must leave the surviving document's previews open.
+ */
+export function guardInteractiveHtmlNavigation(
+  contents: WebContents,
+  service: InteractiveHtmlPreviewService,
+  proceeds: (url: string) => boolean = () => true
+): void {
   const owner = contents.id
   const guard = (event: Electron.Event<Electron.WebContentsWillFrameNavigateEventParams>) => {
     const source = [event.frame?.url, event.initiator?.url].find((url) => url && isInteractiveHtmlUrl(url)) ?? ''
@@ -174,7 +183,7 @@ export function guardInteractiveHtmlNavigation(contents: WebContents, service: I
   contents.on('will-frame-navigate', guard)
   contents.on('will-redirect', guard)
   contents.on('did-start-navigation', (event) => {
-    if (event.isMainFrame && !event.isSameDocument) service.resetOwner(owner)
+    if (event.isMainFrame && !event.isSameDocument && proceeds(event.url)) service.resetOwner(owner)
   })
   contents.on('render-process-gone', () => service.resetOwner(owner))
   contents.once('destroyed', () => service.closeOwner(owner))
