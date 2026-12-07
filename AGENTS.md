@@ -360,6 +360,8 @@ Claude has no pane-title state like Codex, so PanePilot starts every tmux-backed
 
 Each hook runs one quiet POSIX `sh` script that writes the session-scoped tmux option `@panepilot_agent_state` as `<state> <unix-seconds> <hook-pid>`. It always consumes its payload, prints nothing (SessionStart and UserPromptSubmit output would otherwise reach the model), exits 0, and needs only `sh`, `awk`, `date` and the absolute tmux path resolved at launch. That works the same over SSH.
 
+Only the Stop callback embeds the message classifier; other callbacks consume their payload directly. Keep the complete launch command, including initial tmux metadata and the SSH interactive-login wrapper, below tmux's command-message limit. Repeating the classifier in every callback previously made SSH Claude creation fail with `command too long` while Codex continued to work. The private-socket regressions in `tests/claude-hook-status.test.ts` exercise full local/SSH launches, fresh/resumed chats and LaTeX metadata with a fake provider, and retain a 12 KiB command budget for headroom. Never drop lifecycle hooks or change provider settings to work around launch size.
+
 | Claude event | Recorded state |
 | --- | --- |
 | `SessionStart` (startup, resume, clear) | `idle` |

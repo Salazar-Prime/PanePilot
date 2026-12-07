@@ -12,7 +12,12 @@ import {
   parseClaudeHookEvent
 } from '../src/main/claude-hook-status'
 import { interactiveLoginCommand, launchCommand } from '../src/main/terminal-manager'
-import { parseTmuxSessionList, tmuxSessionListArgs } from '../src/main/tmux-metadata'
+import {
+  parseTmuxSessionList,
+  tmuxMetadataShellCommand,
+  tmuxSessionListArgs,
+  type PanePilotTmuxMetadata
+} from '../src/main/tmux-metadata'
 
 const tmux = ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux'].find(existsSync)
 const shells = ['/bin/sh', '/bin/bash', '/bin/dash', '/bin/zsh'].filter(existsSync)
@@ -240,7 +245,12 @@ describe('Claude hook script', () => {
 })
 
 describe.skipIf(!tmux)('Claude hooks on a private tmux server', () => {
-  it('survive every launch quoting layer and reach the session listing', () => {
+  it.each([
+    ['local', false, false],
+    ['ssh', false, false],
+    ['ssh', true, false],
+    ['ssh', true, true]
+  ] as const)('survive full %s launch metadata (resume=%s, LaTeX=%s)', (connection, resume, latex) => {
     const socket = `claude-hooks-${randomUUID()}`
     const wrapper = join(root, 'fixture-tmux')
     writeFileSync(wrapper, `#!/bin/sh\nexec ${quote(tmux!)} -L ${quote(socket)} -f /dev/null "$@"\n`)
@@ -259,13 +269,33 @@ describe.skipIf(!tmux)('Claude hooks on a private tmux server', () => {
     delete env.TMUX_PANE
     const run = (args: string[]) => execFileSync(wrapper, args, { encoding: 'utf8', timeout: 5_000, env })
     const name = 'Claude hooks 🛠'
+    const providerSessionId = resume ? randomUUID() : null
+    const metadata: PanePilotTmuxMetadata = {
+      terminalId: randomUUID(), originProjectId: randomUUID(), projectPath: root,
+      profile: 'claude', providerSessionId, providerSessionName: null,
+      createdAt: new Date().toISOString(), dangerousMode: true,
+      sessionKind: latex ? 'latex-chat' : 'terminal', action: null,
+      latex: latex ? {
+        purpose: 'writing', scope: 'section', mode: 'edit', sectionId: randomUUID(),
+        sectionSource: 'chapters/intro.tex', sectionTitle: 'Introduction 🛠', sectionLevel: 1
+      } : null
+    }
     try {
-      const command = interactiveLoginCommand(
-        launchCommand('claude', null, true, null, claudeHookSettings(wrapper))
-      )
-      // The SSH launch wraps the same command once more for the remote shell.
-      const remoteCommand = `cd ${quote(root)} && exec ${quote(wrapper)} -u new-session -d -s ${quote(name)} ${quote(command)}`
-      execFileSync('/bin/sh', ['-c', remoteCommand], { env, timeout: 5_000 })
+      const launch = launchCommand('claude', null, true, providerSessionId, claudeHookSettings(wrapper))
+      const command = `(${tmuxMetadataShellCommand(metadata, undefined, false, wrapper)}) || true; ${
+        connection === 'ssh' ? interactiveLoginCommand(launch) : launch
+      }`
+      // The real tmux command includes session metadata as well as the login
+      // wrapper. Omitting metadata hid the remote "command too long" failure.
+      // Leave headroom below tmux's roughly 16 KiB command-message limit.
+      expect(Buffer.byteLength(command)).toBeLessThan(12 * 1024)
+      const remoteCommand =
+        `cd ${quote(root)} && exec ${quote(wrapper)} -u new-session -d -s ${quote(name)} ${quote(command)}`
+      if (connection === 'ssh') {
+        execFileSync('/bin/sh', ['-c', remoteCommand], { env, timeout: 5_000 })
+      } else {
+        run(['-u', 'new-session', '-d', '-s', name, '-c', root, command])
+      }
       for (let attempt = 0; attempt < 100 && !existsSync(argvFile); attempt++) {
         execFileSync('/bin/sleep', ['0.05'])
       }
@@ -273,10 +303,12 @@ describe.skipIf(!tmux)('Claude hooks on a private tmux server', () => {
       expect(argv[0]).toBe('--settings')
       expect(argv[2]).toBe('--dangerously-skip-permissions')
       expect(argv[1]).toBe(claudeHookSettings(wrapper))
+      expect(argv.slice(3)).toEqual(resume ? ['--resume', providerSessionId] : [])
       const hooks = JSON.parse(argv[1]).hooks
 
       const pane = run(['display-message', '-p', '-t', `=${name}:`, '#{pane_id}']).trim()
       const listed = () => parseTmuxSessionList(run(tmuxSessionListArgs())).find((item) => item.name === name)
+      expect(listed()?.metadata).toEqual(metadata)
       expect(listed()?.agentState).toBeUndefined()
 
       runHook(hooks.UserPromptSubmit[0].hooks[0].command, { prompt: 'hi' }, { TMUX_PANE: pane })

@@ -57,14 +57,12 @@ function quote(value: string): string {
 }
 
 /**
- * The one script every hook runs, as `$1` = tmux path and `$2` = action.
- * It always consumes the hook payload, prints nothing (UserPromptSubmit and
- * SessionStart output would otherwise reach the model), and exits 0 so a
- * missing tmux never surfaces as a hook error in the chat.
+ * Shared state writer, with `$1` = tmux path and `$2` = action.
+ * Each caller consumes the hook payload first. The writer prints nothing
+ * (UserPromptSubmit and SessionStart output would otherwise reach the model)
+ * and exits 0 so a missing tmux never surfaces as a hook error in the chat.
  */
-const HOOK_SCRIPT = [
-  't=$1; e=$2',
-  `case $e in stop) s=$(LC_ALL=C awk ${quote(STOP_CLASSIFIER)} 2>/dev/null) ;; *) cat >/dev/null 2>&1; s=$e ;; esac`,
+const HOOK_STATE_SCRIPT = [
   '[ -n "${TMUX_PANE:-}" ] || exit 0',
   'case $s in',
   `  idle-if-running) c=$("$t" show-options -qv -t "$TMUX_PANE" ${AGENT_STATE_OPTION} 2>/dev/null); case $c in running*) s=idle ;; *) exit 0 ;; esac ;;`,
@@ -76,7 +74,17 @@ const HOOK_SCRIPT = [
 ].join('\n')
 
 export function claudeHookCommand(tmuxPath: string, action: HookAction): string {
-  return `/bin/sh -c ${quote(HOOK_SCRIPT)} panepilot-agent-state ${quote(tmuxPath)} ${action}`
+  // Only Stop needs the message classifier. Repeating it in every callback
+  // bloats --settings past tmux's command-message limit once SSH login quoting
+  // and PanePilot's initial session metadata are included.
+  const script = [
+    't=$1; e=$2',
+    action === 'stop'
+      ? `s=$(LC_ALL=C awk ${quote(STOP_CLASSIFIER)} 2>/dev/null)`
+      : 'cat >/dev/null 2>&1; s=$e',
+    HOOK_STATE_SCRIPT
+  ].join('\n')
+  return `/bin/sh -c ${quote(script)} panepilot-agent-state ${quote(tmuxPath)} ${action}`
 }
 
 /**
