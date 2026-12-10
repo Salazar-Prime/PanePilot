@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.21.2 — 2026-12-10
+
+This patch improves local Files responsiveness and protects the app window from
+unexpected navigation.
+
+- Local folder listings, file opens/previews, and downloads use asynchronous
+  filesystem work so terminal output and other app requests can continue while
+  they run. Existing file ordering and project-boundary checks are retained.
+- The main window blocks navigation away from PanePilot, and application requests
+  are accepted only from its own main-window document, not other pages or frames.
+- Markdown image-map links use the same validated routing as ordinary links.
+  A blocked navigation leaves terminals and PDF previews attached.
+
+The v0.21.2 desktop build supports Apple silicon Macs on macOS 12 or newer. It is
+ad-hoc signed and not Apple-notarized. Signed Sparkle updates are available to
+PanePilot v0.16.0 and newer; installation and restart always require user action.
+
 ## 0.21.1 — 2026-12-07
 
 This patch fixes Claude chats failing to start over SSH.
