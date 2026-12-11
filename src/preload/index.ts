@@ -23,6 +23,7 @@ import type {
 } from '../shared/types'
 
 const api: ProjectConsoleApi = {
+  remoteBrowser: { open: input => ipcRenderer.invoke('remote-browser:open', input) },
   powerSaving: {
     get: () => ipcRenderer.invoke('power-saving:get'),
     save: (settings) => ipcRenderer.invoke('power-saving:save', settings),

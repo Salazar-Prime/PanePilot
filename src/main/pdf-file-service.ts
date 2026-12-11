@@ -21,10 +21,10 @@ function validatePdf(document: PdfDocument): PdfDocument {
   return document
 }
 
-export async function readProjectPdf(root: string, connection: Connection, path: string): Promise<PdfDocument> {
+export async function readProjectPdf(root: string, connection: Connection, path: string, signal?: AbortSignal): Promise<PdfDocument> {
   validatePdfPath(path)
   if (connection.kind === 'ssh') {
-    const document = await readRemoteBinaryFile(connection.sshAlias ?? connection.name, root, path, PDF_PREVIEW_LIMIT)
+    const document = await readRemoteBinaryFile(connection.sshAlias ?? connection.name, root, path, PDF_PREVIEW_LIMIT, signal)
     return validatePdf({ path, ...document })
   }
   const realRoot = await fs.realpath(root)

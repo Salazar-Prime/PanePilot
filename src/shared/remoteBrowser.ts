@@ -1,0 +1,51 @@
+import type { FileEntry, FilePreview, PdfSnapshot } from './types'
+
+export interface RemoteBrowserOpenInput { projectId?: string; connectionId?: string }
+export interface RemoteBrowserContext {
+  connectionId: string
+  connectionName: string
+  projectName: string | null
+  initialPath: string
+  downloadDirectory: string
+}
+export interface RemoteBrowserEntry extends FileEntry { modifiedAt: string; symlink: boolean }
+export interface RemoteBrowserListing {
+  path: string
+  parentPath: string | null
+  homePath: string
+  entries: RemoteBrowserEntry[]
+  truncated: boolean
+}
+export interface RemoteBrowserDownload {
+  id: string
+  path: string
+  name: string
+  destination: string
+  receivedBytes: number
+  state: 'downloading' | 'complete' | 'cancelled' | 'error'
+  error?: string
+}
+export interface RemoteBrowserApi {
+  context(): Promise<RemoteBrowserContext>
+  list(path: string, showHidden: boolean): Promise<RemoteBrowserListing>
+  preview(path: string): Promise<FilePreview>
+  getPdfSnapshot(path: string, refresh?: boolean): Promise<PdfSnapshot>
+  acceptPdfSnapshot(id: string): Promise<void>
+  releasePdfSnapshot(id: string): Promise<void>
+  printPdfSnapshot(id: string): Promise<void>
+  download(path: string): Promise<void>
+  cancelDownload(id: string): Promise<void>
+  downloads(): Promise<RemoteBrowserDownload[]>
+  revealDownload(id: string): Promise<void>
+  openExternal(url: string): Promise<void>
+  onDownloads(listener: (items: RemoteBrowserDownload[]) => void): () => void
+}
+
+// Only these channels are available to the separate browser window. Its
+// preload never exposes project/terminal mutations or arbitrary IPC.
+export const REMOTE_BROWSER_CHANNELS = [
+  'remote-browser:context', 'remote-browser:list', 'remote-browser:preview',
+  'remote-browser:pdf', 'remote-browser:accept-pdf', 'remote-browser:release-pdf',
+  'remote-browser:print-pdf', 'remote-browser:download', 'remote-browser:cancel-download',
+  'remote-browser:downloads', 'remote-browser:reveal-download', 'remote-browser:external'
+] as const

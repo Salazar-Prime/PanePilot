@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict'
+import { readFile, readdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+const delay = ms => new Promise(done => setTimeout(done, ms))
+
+export async function remoteBrowserWorkflow({ api, evaluate, waitFor, clickText, setPaletteQuery, remote, mainWindow, electron, temp, registeredHandlers, browsers }) {
+  await waitFor('document.querySelector(".sidebar-brand .brand-mark img")?.naturalWidth>0')
+  // Focus a real SSH project so the palette must use that project's folder.
+  const project = await api(`projects.create(${JSON.stringify({ name: 'Remote browser fixture', connectionId: remote.id, folder: '/fixture/remote', type: 'terminal' })})`)
+  mainWindow.webContents.reload()
+  await clickText('.project-row .sidebar-row-main', 'Remote browser fixture')
+  await evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"k",metaKey:true,bubbles:true,cancelable:true}))')
+  await waitFor('!!document.querySelector(".command-palette input")')
+  await setPaletteQuery('explore remote files')
+  await clickText('.command-copy strong', 'Explore remote files…')
+  for (let attempt = 0; attempt < 150 && !browsers.length; attempt++) await delay(20)
+  assert.equal(browsers.length, 1)
+  const browser = browsers[0]
+  const run = code => browser.webContents.executeJavaScript(code, true).catch(error => { throw new Error(`${code}\n${error.message}`) })
+  const until = async code => {
+    for (let attempt = 0; attempt < 300; attempt++) { if (await run(code)) return; await delay(20) }
+    throw new Error(`Remote browser did not settle: ${code}\n${await run('document.body.innerText')}`)
+  }
+  const choose = async (name, twice = false) => {
+    const row = `Array.from(document.querySelectorAll('.rb-file-row')).find(row=>row.querySelector('.rb-entry-name > span')?.textContent===${JSON.stringify(name)})`
+    await until(`!!(${row}) && document.querySelector('.rb-file-list').getAttribute('aria-busy')==='false'`)
+    await run(`${row}.${twice ? "dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))" : 'click()'}`)
+  }
+  await until(`document.querySelector('[aria-label="Remote path"]')?.value==='/fixture/remote' && document.querySelector('.rb-file-row')`)
+  assert.equal(await run('typeof window.projectConsole'), 'undefined', 'The sandboxed browser has no application mutation bridge.')
+  assert.equal(await run('typeof require'), 'undefined')
+  assert.equal(await run('typeof process'), 'undefined')
+  assert.equal(browser.webContents.getLastWebPreferences().sandbox, true)
+  assert.equal((await run('window.remoteBrowser.context()')).projectName, project.name)
+  const childEvent = { sender: browser.webContents, senderFrame: browser.webContents.mainFrame }
+  const mainEvent = { sender: mainWindow.webContents, senderFrame: mainWindow.webContents.mainFrame }
+  for (const channel of ['terminals:start', 'projects:delete', 'files:save', 'remote-browser:open']) {
+    assert.throws(() => registeredHandlers.get(channel)(childEvent), /own window/, `${channel} is main-only`)
+  }
+  assert.throws(() => registeredHandlers.get('remote-browser:context')(mainEvent), /own window/)
+  assert.throws(() => registeredHandlers.get('remote-browser:context')({ ...childEvent, senderFrame: { url: browser.webContents.getURL() } }), /own window/)
+
+  await choose('README.md')
+  await until('document.querySelector(".markdown-body h1")?.textContent.includes("Remote project") && document.querySelector(".markdown-body img")?.naturalWidth===16')
+  assert.equal(await run('window.remoteInjected'), undefined)
+  assert.equal(await run('document.querySelectorAll(".markdown-body script").length'), 0)
+  assert.equal(await run('window.remoteBrowser.downloads().then(items=>items.length)'), 0, 'Previewing does not save a download.')
+  if (process.env.PANEPILOT_REMOTE_BROWSER_SCREENSHOT) await writeFile(join(temp, 'remote-browser.png'), (await browser.webContents.capturePage()).toPNG())
+  await run(`Array.from(document.querySelectorAll('.markdown-body a')).find(link=>link.textContent==='Read the guide').click()`)
+  await until('document.querySelector(".markdown-body")?.textContent.includes("REMOTE_GUIDE_OK")')
+  await choose('slow.txt'); await choose('README.md')
+  await until('document.querySelector(".markdown-body h1")?.textContent.includes("Remote project")')
+  await delay(500)
+  assert.equal(await run('document.querySelector(".rb-preview-heading strong").textContent'), 'README.md', 'Late preview cannot steal selection.')
+
+  await choose('paper.pdf')
+  await until('document.querySelectorAll("[data-pdf-page]").length>=3 && document.querySelector("[data-pdf-page] canvas")?.width>100')
+  const pdfSnapshot = await run(`window.remoteBrowser.getPdfSnapshot('/fixture/remote/paper.pdf')`)
+  await run(`window.remoteBrowser.releasePdfSnapshot(${JSON.stringify(pdfSnapshot.snapshotId)})`)
+  await choose('child', true)
+  await until(`document.querySelector('[aria-label="Remote path"]').value==='/fixture/remote/child'`)
+  await choose('..', true)
+  await until(`document.querySelector('[aria-label="Remote path"]').value==='/fixture/remote'`)
+  await run(`document.querySelector('[title="Show hidden files"] input').click()`)
+  await until(`document.querySelector('.rb-file-list').textContent.includes('.hidden')`)
+  await choose('many', true)
+  await until('document.querySelector(".rb-list-summary").textContent.includes("Listing limited")')
+  assert.ok(await run('document.querySelectorAll(".rb-file-row").length < 70'), 'Large folders are virtualized.')
+  await run(`document.querySelector('.rb-file-list').scrollTop=100000`)
+  await until('document.querySelector(".rb-file-list").textContent.includes("file-29")')
+  await run(`document.querySelector('[aria-label="Back"]').click()`)
+  await until(`document.querySelector('[aria-label="Remote path"]').value==='/fixture/remote'`)
+  await choose('README.md')
+  await until('!!document.querySelector(".markdown-body")')
+  const before = await run('document.querySelector(".rb-explorer").getBoundingClientRect().width')
+  await run(`document.querySelector('.rb-divider').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))`)
+  assert.ok(await run('document.querySelector(".rb-explorer").getBoundingClientRect().width') > before)
+  browser.setSize(800, 540)
+  await delay(100)
+  assert.equal(await run('document.documentElement.scrollWidth<=window.innerWidth'), true, 'Compact layout stays within the window.')
+  browser.setSize(1180, 790)
+
+  const originalDialog = electron.dialog.showSaveDialog
+  const destination = join(temp, 'browser-download.md')
+  let slowDestination
+  try {
+    electron.dialog.showSaveDialog = async (owner, options) => {
+      assert.equal(owner, browser)
+      assert.ok(options.defaultPath.endsWith('README.md'))
+      return { canceled: false, filePath: destination }
+    }
+    await run(`document.querySelector('.rb-download-button').click()`)
+    await until('document.querySelector(".rb-transfer-complete")?.textContent.includes("README.md")')
+    assert.equal(await readFile(destination, 'utf8'), 'REMOTE_DOWNLOAD_OK')
+    electron.dialog.showSaveDialog = async () => ({ canceled: true })
+    await run(`window.remoteBrowser.download('/fixture/remote/README.md')`)
+    assert.equal((await run('window.remoteBrowser.downloads()')).length, 1)
+    slowDestination = join(temp, 'cancelled-download.txt')
+    electron.dialog.showSaveDialog = async () => ({ canceled: false, filePath: slowDestination })
+    await run(`window.remoteBrowser.download('/fixture/remote/slow.txt')`)
+    await until('document.querySelector(".rb-transfer-downloading")?.textContent.includes("slow.txt")')
+    const transfer = (await run('window.remoteBrowser.downloads()')).find(item => item.state === 'downloading')
+    await run(`window.remoteBrowser.cancelDownload(${JSON.stringify(transfer.id)})`)
+    await until('!!document.querySelector(".rb-transfer-cancelled")')
+    assert.equal((await readdir(temp)).some(name => name.endsWith('.panepilot-download') || name === 'cancelled-download.txt'), false)
+    // Closing the child must also cancel active work without touching the main window.
+    await run(`window.remoteBrowser.download('/fixture/remote/slow.txt')`)
+    await until('!!document.querySelector(".rb-transfer-downloading")')
+    browser.destroy()
+    for (let attempt = 0; attempt < 200; attempt++) {
+      if (!(await readdir(temp)).some(name => name.endsWith('.panepilot-download'))) break
+      await delay(20)
+    }
+    assert.equal((await readdir(temp)).some(name => name.endsWith('.panepilot-download') || name === 'cancelled-download.txt'), false)
+    assert.equal(mainWindow.isDestroyed(), false)
+  } finally { electron.dialog.showSaveDialog = originalDialog; if (!browser.isDestroyed()) browser.destroy() }
+}

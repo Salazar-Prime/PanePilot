@@ -83,6 +83,17 @@ describe('immutable PDF snapshots', () => {
     expect(store.stats().snapshots).toBe(1)
   })
 
+  it('forgets transient browser previews on release without breaking another live lease', async () => {
+    const first = await open(1, 'remote.pdf', async () => document('A'))
+    const second = await open(1, 'remote.pdf', async () => document('B'))
+    await store.release(1, first.snapshotId, true)
+    expect((await store.read(1, second.snapshotId)).modifiedAt).toBe('A')
+    await store.release(1, second.snapshotId, true)
+    expect(store.stats().snapshots).toBe(0)
+    const next = await open(1, 'remote.pdf', async () => document('C'))
+    expect(next.modifiedAt).toBe('C')
+  })
+
   it('retains in-flight refresh snapshots until each caller releases its lease', async () => {
     const snapshots = await Promise.all(Array.from({ length: 8 }, (_, index) =>
       open(1, 'project', async () => document(String(index)), true)))

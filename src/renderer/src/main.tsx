@@ -6,10 +6,12 @@ import './drive-command.css'
 import './latex-pdf.css'
 import './git-pane.css'
 import './markdown-preview.css'
-import { App } from './components/App'
+const Workspace = React.lazy(() => window.remoteBrowser
+  ? import('./components/RemoteFileBrowser').then(module => ({ default: module.RemoteFileBrowser }))
+  : import('./components/App').then(module => ({ default: module.App })))
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <React.Suspense fallback={null}><Workspace /></React.Suspense>
   </React.StrictMode>
 )

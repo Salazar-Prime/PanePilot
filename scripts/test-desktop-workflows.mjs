@@ -9,6 +9,7 @@ import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { remoteBrowserWorkflow } from './fixtures/remote-browser-workflow.mjs'
 
 const script = fileURLToPath(import.meta.url)
 const root = resolve(dirname(script), '..')
@@ -45,6 +46,7 @@ if (!process.versions.electron) {
     if (process.env.PANEPILOT_FILES_PDF_SCREENSHOT && await access(join(temp, 'files-pdf.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_FILES_PDF_SCREENSHOT, await readFile(join(temp, 'files-pdf.png')))
     if (process.env.PANEPILOT_COMPILER_SCREENSHOT && await access(join(temp, 'compiler-settings.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_COMPILER_SCREENSHOT, await readFile(join(temp, 'compiler-settings.png')))
     if (process.env.PANEPILOT_LINK_SCREENSHOT && await access(join(temp, 'project-links.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_LINK_SCREENSHOT, await readFile(join(temp, 'project-links.png')))
+    if (process.env.PANEPILOT_REMOTE_BROWSER_SCREENSHOT && await access(join(temp, 'remote-browser.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_REMOTE_BROWSER_SCREENSHOT, await readFile(join(temp, 'remote-browser.png')))
     result.sourceRevision = revision
     await mkdir(dirname(output), { recursive: true })
     await writeFile(output, JSON.stringify(result, null, 2) + '\n')
@@ -74,13 +76,23 @@ async function runFixture() {
   const isolation = request('./scripts/fixtures/desktop-workflow-isolation.cjs').install({ root, temp, electron })
   const errors = [], warnings = [], blockedRequests = [], failedRequests = [], steps = []
   let window
+  let allowRemoteBrowser = false
+  const browsers = []
+  const registeredHandlers = new Map()
   let ipcCalls = 0
   const ipcCounts = {}
   // Count the real IPC handlers, preserving sender checks and production behavior.
   const originalHandle = electron.ipcMain.handle.bind(electron.ipcMain)
-  electron.ipcMain.handle = (channel, handler) => originalHandle(channel, (...args) => { ipcCalls++; ipcCounts[channel] = (ipcCounts[channel] ?? 0) + 1; return handler(...args) })
+  electron.ipcMain.handle = (channel, handler) => { registeredHandlers.set(channel, handler); originalHandle(channel, (...args) => { ipcCalls++; ipcCounts[channel] = (ipcCounts[channel] ?? 0) + 1; return handler(...args) }) }
   app.on('browser-window-created', (_event, created) => {
-    assert.equal(window, undefined, 'Fixture expects exactly one production window.')
+    if (window && allowRemoteBrowser) {
+      browsers.push(created)
+      created.hide()
+      created.webContents.setBackgroundThrottling(false)
+      created.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message) })
+      return
+    }
+    assert.equal(window, undefined, 'Fixture expects one main window until the explicit remote browser test.')
     window = created
     window.hide()
     window.webContents.setBackgroundThrottling(false)
@@ -109,6 +121,7 @@ async function runFixture() {
     await evaluate(`${expression}.click()`)
   }
   const api = (expression) => evaluate(`window.projectConsole.${expression}`)
+  const setPaletteQuery = (query) => evaluate(`(() => {const input=document.querySelector('.command-palette input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(query)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`)
   const openFileByNumber = async (name) => {
     const rows = '.workspace-pane.focused .pane-workspace-entry.active .files-layout .file-list > button.file-row'
     await waitFor(`Array.from(document.querySelectorAll(${JSON.stringify(rows)})).some(row=>row.querySelector('span')?.textContent===${JSON.stringify(name)})`, `numbered Files entry: ${name}`)
@@ -168,6 +181,17 @@ async function runFixture() {
     const remote = connections.find((item) => item.sshAlias === 'fixture-ssh')
     assert.ok(local && remote, 'Only synthetic SSH config is imported.')
     assert.equal(connections.length, 2)
+    if (process.env.PANEPILOT_REMOTE_BROWSER_ONLY === '1') {
+      allowRemoteBrowser = true
+      await remoteBrowserWorkflow({ api, evaluate, waitFor, clickText, setPaletteQuery, remote, mainWindow: window,
+        electron, temp, registeredHandlers, browsers })
+      isolation.assertClean()
+      assert.deepEqual(errors, [])
+      assert.deepEqual(failedRequests, [])
+      assert.deepEqual(blockedRequests, [])
+      await writeFile(join(temp, 'result.json'), JSON.stringify({ passed: true, method: 'Production remote-browser-only workflow with synthetic SSH', ipcCounts, errors, failedRequests, blockedRequests }, null, 2))
+      window.destroy(); app.quit(); return
+    }
     // Power saving UI uses the real bridge and isolated database. Toggle it
     // back off before any fixture sessions exist; never prune user backends.
     await waitFor('!!document.querySelector(".power-saving-toggle")', 'Power saving footer control')
@@ -666,7 +690,6 @@ async function runFixture() {
     steps.push('Actual New terminal exposes Claude session ID and rejects malformed IDs through production IPC without spawning or saving a tab; switching to shell ignores that hidden draft, resolves a name collision with one bounded name snapshot, closes the launcher, selects the tab and accepts PTY input.')
     // A project link is navigation only: a shortcut row beneath the terminal
     // project opens the LaTeX project, which keeps its own top-level row.
-    const setPaletteQuery = (query) => evaluate(`(() => {const input=document.querySelector('.command-palette input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(query)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`)
     const returnToTerminalProject = async () => {
       await clickText('.project-row .sidebar-row-main', 'Workflow terminal')
       await waitFor('!document.querySelector(".latex-project-workspace") && document.querySelector(".project-row.selected")?.textContent.includes("Workflow terminal")', 'Terminal project is focused again')
@@ -706,6 +729,10 @@ async function runFixture() {
     assert.ok(manuscriptAfterUnlink && !manuscriptAfterUnlink.archived && manuscriptAfterUnlink.folder === latex.folder, 'Unlinking never changes the LaTeX project.')
     assert.equal(await evaluate('document.querySelectorAll(".project-row").length'), 2, 'Unlinking keeps both projects.')
     steps.push('Project context menu links a LaTeX project through production SQLite/IPC; its sidebar shortcut and Command-K command open the real LaTeX workspace, and Remove link deletes only the shortcut.')
+    allowRemoteBrowser = true
+    await remoteBrowserWorkflow({ api, evaluate, waitFor, clickText, setPaletteQuery, remote, mainWindow: window,
+      electron, temp, registeredHandlers, browsers })
+    steps.push('Command-K opens a separate sandboxed remote browser at the focused SSH project. Real child IPC renders Markdown/images/PDF, rejects app mutation channels, virtualizes 5,000 entries, supports navigation/resizing and downloads with cancellation/close cleanup. Main workspace stays open.')
     assert.ok(Date.now() - memoryClosedAt > 5000, 'Closed-memory observation spans a refresh interval.')
     assert.equal(ipcCounts['power-saving:memory'], memoryReadsAfterClose, 'Process sampling stops when the popup closes.')
     isolation.assertClean()
@@ -740,7 +767,7 @@ async function prepare(fixture, tmux) {
   const shell = '#!/bin/sh\nunset ENV BASH_ENV ZDOTDIR\ncase "$1" in\n  -lic|-lc|-c) shift; exec /bin/sh -c "$1" ;;\n  -l) exec /bin/sh ;;\n  *) exec /bin/sh "$@" ;;\nesac\n'
   await writeFile(join(bin, 'fixture-shell'), shell)
   await writeFile(join(bin, 'sh'), shell)
-  await writeFile(join(bin, 'ssh'), `#!${process.execPath}\nconst args=process.argv.slice(2);if(!args.includes('fixture-ssh'))process.exit(91);const command=args.at(-1);if(command==='printf panepilot-ok'){process.stdout.write('panepilot-ok');process.exit(0)}const encoded=command.match(/[A-Za-z0-9+/]{60,}={0,2}/)?.[0];if(!encoded){process.stderr.write('Fixture SSH has no tmux server');process.exit(1)}const script=Buffer.from(encoded,'base64').toString();let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{const payload=JSON.parse(data);if(payload.path!=='/fixture/remote')process.exit(92);if(script.includes('parentPath'))process.stdout.write(JSON.stringify({currentPath:'/fixture/remote',parentPath:'/fixture',entries:[{name:'child',path:'/fixture/remote/child',kind:'directory',size:null}]}));else if(script.includes('currentPath'))process.stdout.write(JSON.stringify({currentPath:'/fixture/remote'}));else process.exit(93)});\n`)
+  await writeFile(join(bin, 'ssh'), `#!${process.execPath}\nconst args=process.argv.slice(2);if(!args.includes('fixture-ssh'))process.exit(91);const command=args.at(-1);if(command==='printf panepilot-ok'){process.stdout.write('panepilot-ok');process.exit(0)}const encoded=command.match(/[A-Za-z0-9+/]{60,}={0,2}/)?.[0];if(!encoded){process.stderr.write('Fixture SSH has no tmux server');process.exit(1)}const script=Buffer.from(encoded,'base64').toString();let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{const payload=JSON.parse(data);if(require(${JSON.stringify(join(root, 'scripts/fixtures/remote-browser-ssh.cjs'))}).respond(script,payload,${JSON.stringify(temp)}))return;if(payload.path!=='/fixture/remote')process.exit(92);if(script.includes('parentPath'))process.stdout.write(JSON.stringify({currentPath:'/fixture/remote',parentPath:'/fixture',entries:[{name:'child',path:'/fixture/remote/child',kind:'directory',size:null}]}));else if(script.includes('currentPath'))process.stdout.write(JSON.stringify({currentPath:'/fixture/remote'}));else process.exit(93)});\n`)
   await writeFile(join(bin, 'rclone'), '#!/bin/sh\n[ "$1" = listremotes ] && [ "$#" = 1 ] || exit 94\n')
   for (const name of ['tmux', 'fixture-shell', 'sh', 'ssh', 'rclone']) await chmod(join(bin, name), 0o700)
   await writeFile(join(terminalFolder, 'README.md'), '# WORKFLOW_MARKDOWN_OK\n\n![Fixture pixel](pixel.svg)\n')

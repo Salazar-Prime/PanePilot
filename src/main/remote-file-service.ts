@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { createWriteStream, renameSync, unlinkSync } from 'node:fs'
+import { createWriteStream } from 'node:fs'
+import { rename, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import type {
@@ -369,20 +370,28 @@ print(json.dumps({"path": "." if relative == "." else relative}, separators=(","
 `
 
 const DOWNLOAD_FILE_SCRIPT = String.raw`
-import json, os, sys
+import json, os, stat, sys
 payload = json.load(sys.stdin)
 root = os.path.realpath(os.path.expanduser(payload["root"]))
 target = os.path.realpath(os.path.join(root, payload["relativePath"]))
 if os.path.commonpath([root, target]) != root:
     raise RuntimeError("The requested path is outside the project folder.")
-if not os.path.isfile(target):
-    raise RuntimeError("The requested path is not a file.")
-with open(target, "rb") as handle:
+fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+before = os.fstat(fd)
+if not stat.S_ISREG(before.st_mode):
+    os.close(fd)
+    raise RuntimeError("The requested path is not a regular file.")
+with os.fdopen(fd, "rb") as handle:
+    count = 0
     while True:
         chunk = handle.read(1024 * 1024)
         if not chunk:
             break
         sys.stdout.buffer.write(chunk)
+        count += len(chunk)
+    after = os.fstat(handle.fileno())
+    if count != before.st_size or after.st_size != before.st_size or after.st_mtime_ns != before.st_mtime_ns:
+        raise RuntimeError("The file changed while downloading. Try again.")
 `
 
 const READ_TEXT_FILES_SCRIPT = String.raw`
@@ -527,13 +536,15 @@ export function runRemotePythonAsync<T>(
   script: string,
   payload: Record<string, unknown>,
   maxBuffer = 4 * 1024 * 1024,
-  timeoutMs = 15_000
+  timeoutMs = 15_000,
+  signal?: AbortSignal
 ): Promise<T> {
   const encodedScript = Buffer.from(script, 'utf8').toString('base64')
   const loader = `import base64;exec(base64.b64decode('${encodedScript}'))`
   const command = `python3 -c ${quote(loader)}`
 
   return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) { reject(new Error('Remote browser closed.')); return }
     const child = spawn(
       'ssh',
       ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', sshAlias, command],
@@ -547,11 +558,14 @@ export function runRemotePythonAsync<T>(
       child.kill()
       finish(new Error(`Timed out connecting to ${sshAlias}.`))
     }, timeoutMs)
+    const abort = (): void => { child.kill(); finish(new Error('Remote browser closed.')) }
+    signal?.addEventListener('abort', abort, { once: true })
 
     function finish(error?: Error, value?: T): void {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      signal?.removeEventListener('abort', abort)
       if (error) reject(error)
       else resolve(value as T)
     }
@@ -691,7 +705,8 @@ export function readRemoteBinaryFile(
   sshAlias: string,
   root: string,
   relativePath: string,
-  maxBytes: number
+  maxBytes: number,
+  signal?: AbortSignal
 ): Promise<RemoteBinaryFile> {
   const encodedBytes = Math.ceil(maxBytes / 3) * 4
   return runRemotePythonAsync<RemoteBinaryFile>(
@@ -699,7 +714,8 @@ export function readRemoteBinaryFile(
     READ_BINARY_FILE_SCRIPT,
     { root, relativePath, maxBytes },
     encodedBytes + 256 * 1024,
-    30_000
+    30_000,
+    signal
   )
 }
 
@@ -824,8 +840,10 @@ export async function downloadRemoteFile(
   sshAlias: string,
   root: string,
   relativePath: string,
-  destination: string
+  destination: string,
+  options: { signal?: AbortSignal; onProgress?(bytes: number): void; timeoutMs?: number } = {}
 ): Promise<void> {
+  if (options.signal?.aborted) throw new Error('Download cancelled.')
   const encodedScript = Buffer.from(DOWNLOAD_FILE_SCRIPT, 'utf8').toString('base64')
   const loader = `import base64;exec(base64.b64decode('${encodedScript}'))`
   const command = `python3 -c ${quote(loader)}`
@@ -848,15 +866,29 @@ export async function downloadRemoteFile(
     // finishes. The process exit below reports the useful error.
   })
   child.stdin.end(JSON.stringify({ root, relativePath }))
-
+  const controller = new AbortController()
+  const abort = (): void => { controller.abort(); child.kill() }
+  options.signal?.addEventListener('abort', abort, { once: true })
+  let timedOut = false
+  const timer = setTimeout(() => { timedOut = true; abort() }, options.timeoutMs ?? 15 * 60_000)
+  let bytes = 0
+  let lastProgress = 0
+  child.stdout.on('data', (chunk: Buffer) => {
+    bytes += chunk.length
+    if (Date.now() - lastProgress >= 100) {
+      lastProgress = Date.now()
+      options.onProgress?.(bytes)
+    }
+  })
+  const output = createWriteStream(temporaryPath, { flags: 'wx', mode: 0o600 })
+  const exitCode = new Promise<number>((resolve, reject) => {
+    child.once('error', reject)
+    child.once('close', (code) => resolve(code ?? 1))
+  })
+  const copying = pipeline(child.stdout, output, { signal: controller.signal })
   try {
-    const output = createWriteStream(temporaryPath, { flags: 'wx' })
-    const exitCode = new Promise<number>((resolve, reject) => {
-      child.once('error', reject)
-      child.once('close', (code) => resolve(code ?? 1))
-    })
     const [, code] = await Promise.all([
-      pipeline(child.stdout, output),
+      copying,
       exitCode
     ])
     if (code !== 0) {
@@ -866,15 +898,25 @@ export async function downloadRemoteFile(
           `Could not download from ${sshAlias}. Make sure SSH key authentication is available.`
       )
     }
-    renameSync(temporaryPath, destination)
+    if (controller.signal.aborted) throw new Error('Download cancelled or timed out.')
+    await rename(temporaryPath, destination)
+    options.onProgress?.(bytes)
   } catch (error) {
-    child.kill()
+    abort()
+    // Close the output before unlinking: an early spawn/stream error can occur
+    // before the asynchronous file open, otherwise leaving a partial behind.
+    await Promise.allSettled([copying, exitCode])
     try {
-      unlinkSync(temporaryPath)
+      await unlink(temporaryPath)
     } catch {
       // The temporary output may not have been created yet.
     }
+    if (timedOut) throw new Error(`Download from ${sshAlias} timed out.`)
+    if (options.signal?.aborted) throw new Error('Download cancelled.')
     throw error
+  } finally {
+    clearTimeout(timer)
+    options.signal?.removeEventListener('abort', abort)
   }
 }
 

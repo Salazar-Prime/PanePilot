@@ -25,7 +25,7 @@ import {
   type RenderTask
 } from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import type { PdfDocument, PdfSnapshot } from '@shared/types'
+import type { PdfDocument, PdfSnapshot, ProjectConsoleApi } from '@shared/types'
 import {
   loadLatexAutoCompile,
   saveLatexAutoCompile
@@ -48,6 +48,7 @@ const DEFAULT_PAGE_HEIGHT = 792
 const AUTO_COMPILE_POLL_MS = 2_500
 
 interface PdfPreviewProps {
+  fileApi?: Pick<ProjectConsoleApi['files'], 'getPdfSnapshot' | 'acceptPdfSnapshot' | 'releasePdfSnapshot' | 'printPdfSnapshot'>
   projectId: string
   path: string
   kind: 'file' | 'latex'
@@ -235,11 +236,13 @@ export function PdfPreview({
   local,
   sourceRequest,
   onSourceRequestHandled,
-  visible = true
+  visible = true,
+  fileApi
 }: PdfPreviewProps) {
   const isFile = kind === 'file'
   const viewKey = isFile ? JSON.stringify(['files', projectId, expectedPath]) : projectId
-  const snapshotApi = isFile ? window.projectConsole.files : window.projectConsole.latex
+  const fileSnapshots = fileApi ?? window.projectConsole?.files
+  const snapshotApi = isFile ? fileSnapshots : window.projectConsole.latex
   const savedViewRef = useRef(loadLatexPdfView(viewKey))
   const documentRef = useRef<PDFDocumentProxy | null>(null)
   const snapshotIdRef = useRef<string | null>(null)
@@ -372,7 +375,7 @@ export function PdfPreview({
     try {
       await installPdf(
         isFile
-          ? await window.projectConsole.files.getPdfSnapshot(projectId, expectedPath, refresh)
+          ? await fileSnapshots.getPdfSnapshot(projectId, expectedPath, refresh)
           : await window.projectConsole.latex.getPdfSnapshot(projectId, expectedPath),
         version
       )
@@ -386,7 +389,7 @@ export function PdfPreview({
     } finally {
       if (version === loadVersionRef.current) setLoading(false)
     }
-  }, [expectedPath, installPdf, isFile, projectId])
+  }, [expectedPath, installPdf, isFile, projectId, fileSnapshots])
 
   const recompilePdf = useCallback(async () => {
     if (isFile) return
@@ -651,7 +654,7 @@ export function PdfPreview({
 
     try {
       if (!snapshotId) throw new Error('Reload the PDF preview before printing this document.')
-      if (isFile) await window.projectConsole.files.printPdfSnapshot(snapshotId)
+      if (isFile) await fileSnapshots.printPdfSnapshot(snapshotId)
       else {
         const snapshot = await window.projectConsole.latex.readPdfSnapshot(snapshotId)
         await window.projectConsole.latex.printPdf({ path: snapshot.path, dataBase64: snapshot.dataBase64 })

@@ -181,11 +181,12 @@ export class PdfSnapshotStore {
     })
   }
 
-  release(ownerId: number, id: string): Promise<void> {
+  release(ownerId: number, id: string, forgetLatest = false): Promise<void> {
     const owner = this.owners.get(ownerId)
     const snapshot = owner?.entries.get(id)
     if (!owner || !snapshot) return Promise.resolve()
     return this.track(owner, async () => {
+      if (forgetLatest && owner.latest.get(snapshot.key) === snapshot) owner.latest.delete(snapshot.key)
       snapshot.references = Math.max(0, snapshot.references - 1)
       await this.collect(owner, snapshot)
     })

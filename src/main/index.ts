@@ -73,11 +73,14 @@ import { AppUpdateService } from './app-update-service'
 import { PowerSavingService } from './power-saving-service'
 import { HTML_PREVIEW_SCHEME, HTML_PREVIEW_PRIVILEGES, InteractiveHtmlPreviewService, guardInteractiveHtmlNavigation, isInteractiveHtmlUrl } from './html-interactive-preview'
 import { appDocument, isAppDocumentUrl, isTrustedIpcSender } from './window-security'
+import { RemoteBrowserWindows } from './remote-browser-window'
+import { REMOTE_BROWSER_CHANNELS, type RemoteBrowserOpenInput } from '../shared/remoteBrowser'
 import type { OpenInteractiveHtmlInput } from '../shared/types'
 
 protocol.registerSchemesAsPrivileged([{ scheme: HTML_PREVIEW_SCHEME, privileges: HTML_PREVIEW_PRIVILEGES }])
 
 let mainWindow: BrowserWindow | null = null
+let remoteBrowsers: RemoteBrowserWindows
 let rendererOwnerSequence = 0
 const rendererOwners = new WeakMap<Electron.WebContents, number>()
 let store: Store
@@ -106,7 +109,8 @@ const appUpdates = new AppUpdateService({
   readConfig: async () => JSON.parse(await readFile(join(process.resourcesPath, 'panepilot-updates.json'), 'utf8')),
   loadBridge: async () => (await import('electron-sparkle-updater')).loadSparkleBridgeForApp(),
   notify: (state) => { if (mainWindow && !mainWindow.webContents.isDestroyed()) mainWindow.webContents.send('updates:changed', state) },
-  restartBlocker: () => terminalDrops?.hasActiveTransfers() ? 'Wait for file transfers to finish before updating.' : terminals?.updateRestartBlocker() ?? null
+  restartBlocker: () => terminalDrops?.hasActiveTransfers() || remoteBrowsers?.hasActiveDownloads()
+    ? 'Wait for file transfers to finish before updating.' : terminals?.updateRestartBlocker() ?? null
 })
 
 // Keep the existing application-data identity when the packaged product name is PanePilot.
@@ -119,18 +123,23 @@ const ownsSingleInstanceLock = app.requestSingleInstanceLock()
 const rendererFile = join(__dirname, '../renderer/index.html')
 const rendererDevServerUrl = !app.isPackaged && process.env.ELECTRON_RENDERER_URL ? process.env.ELECTRON_RENDERER_URL : null
 const rendererDocument = appDocument(rendererFile, rendererDevServerUrl)
+remoteBrowsers = new RemoteBrowserWindows({ document: rendererDocument, rendererFile,
+  devUrl: rendererDevServerUrl, preload: join(__dirname, '../preload/remote-browser.cjs'), icon: appIconPath })
 
 // Every application channel is registered through this wrapper, so a handler
-// cannot forget the check: requests are honoured only from the main frame of
-// the main window while it shows PanePilot's own document. The bridge gives
-// full terminal and file access, so a foreign page must never reach it.
+// cannot forget the check. General app APIs require the main window's own
+// document. Separate remote browsers get only their explicit, read/download
+// channel allowlist and may never use the main window's mutation bridge.
 const ipcMain = {
   handle(
     channel: string,
     listener: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown
   ): void {
     electronIpcMain.handle(channel, (event, ...args) => {
-      if (!isTrustedIpcSender(rendererDocument, mainWindow?.webContents, event)) {
+      const browserChannel = (REMOTE_BROWSER_CHANNELS as readonly string[]).includes(channel)
+      const trusted = browserChannel ? remoteBrowsers.trusts(event)
+        : isTrustedIpcSender(rendererDocument, mainWindow?.webContents, event)
+      if (!trusted) {
         throw new Error('PanePilot ignored a request that did not come from its own window.')
       }
       return listener(event, ...args)
@@ -231,6 +240,29 @@ function createWindow(): void {
 }
 
 function registerIpc(): void {
+  ipcMain.handle('remote-browser:open', (_event, input: RemoteBrowserOpenInput) => {
+    if (!input || typeof input !== 'object' || Boolean(input.projectId) === Boolean(input.connectionId)) {
+      throw new Error('Choose a remote project or SSH connection.')
+    }
+    const project = typeof input.projectId === 'string' ? store.getProjectForRuntime(input.projectId) : null
+    if (input.projectId && (!project || project.archived)) throw new Error('Project not found.')
+    const connectionId = project?.connectionId ?? input.connectionId
+    const connection = typeof connectionId === 'string' ? store.getConnection(connectionId) : null
+    if (!connection || connection.kind !== 'ssh') throw new Error('Choose an SSH connection.')
+    return remoteBrowsers.open(connection, project)
+  })
+  ipcMain.handle('remote-browser:context', event => remoteBrowsers.context(event))
+  ipcMain.handle('remote-browser:list', (event, path, hidden) => remoteBrowsers.list(event, path, hidden))
+  ipcMain.handle('remote-browser:preview', (event, path) => remoteBrowsers.preview(event, path))
+  ipcMain.handle('remote-browser:pdf', (event, path, refresh = false) => remoteBrowsers.pdf(event, path, refresh))
+  ipcMain.handle('remote-browser:accept-pdf', (event, id) => remoteBrowsers.acceptPdf(event, id))
+  ipcMain.handle('remote-browser:release-pdf', (event, id) => remoteBrowsers.releasePdf(event, id))
+  ipcMain.handle('remote-browser:print-pdf', (event, id) => appUpdates.protectRestartWhile(() => remoteBrowsers.printPdf(event, id)))
+  ipcMain.handle('remote-browser:download', (event, path) => remoteBrowsers.download(event, path))
+  ipcMain.handle('remote-browser:cancel-download', (event, id) => remoteBrowsers.cancelDownload(event, id))
+  ipcMain.handle('remote-browser:downloads', event => remoteBrowsers.downloads(event))
+  ipcMain.handle('remote-browser:reveal-download', (event, id) => remoteBrowsers.revealDownload(event, id))
+  ipcMain.handle('remote-browser:external', (event, url) => remoteBrowsers.external(event, url))
   const powerSavingSender = (event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => {
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) throw new Error('Invalid power saving sender.')
   }
@@ -1077,7 +1109,7 @@ if (!ownsSingleInstanceLock) {
         .then(() => terminals.discoverSavedProviderSessions())
 
       app.on('activate', () => {
-        if (BrowserWindow.getAllWindows().length === 0) createWindow()
+        if (!mainWindow) createWindow()
       })
     })
     .catch((error: unknown) => {
@@ -1101,7 +1133,7 @@ app.on('before-quit', (event) => {
   terminals?.shutdown()
   portForwards?.shutdown()
   conversations?.dispose()
-  void pdfSnapshots.dispose().catch((error) => {
+  void Promise.all([pdfSnapshots.dispose(), remoteBrowsers.shutdown()]).catch((error) => {
     console.warn('Could not remove PDF snapshots during shutdown.', error)
   }).finally(() => {
     store?.close()

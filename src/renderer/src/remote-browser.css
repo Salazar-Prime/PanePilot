@@ -1,0 +1,81 @@
+.remote-browser { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: #090b10; color: #d8dbe4; font-size: 12px; --rb-muted: #8c93a4; --rb-border: #252a35; }
+.remote-browser button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid transparent; border-radius: 6px; padding: 6px 9px; background: transparent; color: #b7bece; font-size: 11px; cursor: pointer; flex-shrink: 0; transition: background 120ms, color 120ms; }
+.remote-browser button:hover:not(:disabled) { background: #252b39; color: #fff; }
+.remote-browser button:disabled { opacity: .35; cursor: default; }
+.remote-browser :focus-visible { outline: 2px solid #969bdf; outline-offset: -2px; }
+.remote-browser input { min-width: 0; border: 0; border-radius: 0; background: transparent; color: #d8dbe4; font-size: 12px; box-shadow: none; }
+.remote-browser input[type=checkbox] { width: 12px; height: 12px; accent-color: #a4a6e8; margin: 0; }
+.remote-browser svg { flex-shrink: 0; }
+.rb-titlebar { height: 52px; flex: 0 0 52px; padding: 0 20px 0 88px; display: flex; align-items: center; gap: 20px; justify-content: space-between; background: linear-gradient(110deg,#171b25,#101219); border-bottom: 1px solid var(--rb-border); -webkit-app-region: drag; }
+.rb-titlebar > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rb-titlebar strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
+.rb-titlebar > span { color: var(--rb-muted); font-size: 11px; white-space: nowrap; }
+.rb-tag { color: #8bcebc; border: 1px solid #8bcebc30; border-radius: 4px; font-size: 9px; letter-spacing: .07em; padding: 2px 5px; }
+.rb-titlebar .rb-readonly { font-size: 10px; color: #737e91; }
+.rb-navigation { flex: 0 0 auto; display: flex; align-items: center; gap: 3px; padding: 10px 14px; border-bottom: 1px solid var(--rb-border); background: #101219; }
+.rb-navigation form { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; margin-left: 5px; padding-left: 12px; background: #090b10; border: 1px solid #2b303e; border-radius: 7px; }
+.rb-navigation form > svg { color: var(--rb-muted); }
+.rb-navigation input { flex: 1; height: 32px; font-family: ui-monospace, monospace; font-size: 11px; }
+.rb-navigation button { padding: 7px; }
+.rb-error { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 7px 16px; background: #39242a; color: #ffc5cc; overflow-wrap: anywhere; }
+.rb-workspace { flex: 1; min-height: 0; display: grid; }
+.rb-explorer, .rb-preview { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.rb-explorer { background: #0e1118; }
+.rb-locations { display: flex; align-items: center; gap: 6px; padding: 11px 12px 5px; min-height: 42px; }
+.rb-locations button { background: #181d28; padding: 5px 9px; min-width: 0; flex-shrink: 1; }
+.rb-locations button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+.rb-filter { display: flex; align-items: center; gap: 8px; padding: 10px 16px; color: var(--rb-muted); }
+.rb-filter > input { width: 0; flex: 1; height: 25px; font-size: 11px; }
+.rb-filter label { display: flex; align-items: center; gap: 6px; font-size: 10px; cursor: pointer; }
+.rb-columns, .rb-file-row { display: grid; grid-template-columns: minmax(0,1fr) 66px 80px; gap: 8px; align-items: center; padding: 0 16px; }
+.rb-columns { height: 28px; flex: 0 0 28px; color: #737e91; font-size: 10px; border-top: 1px solid var(--rb-border); border-bottom: 1px solid var(--rb-border); }
+.rb-columns > :not(:first-child), .rb-file-row > :not(:first-child) { text-align: right; }
+.rb-file-list { flex: 1; min-height: 0; overflow: auto; position: relative; scrollbar-gutter: stable; }
+.rb-file-row { position: absolute; left: 0; right: 0; height: 34px; cursor: default; border-left: 2px solid transparent; padding-left: 14px; }
+.rb-file-row:hover { background: #1a202b; }
+.rb-file-row.is-selected { background: #252c40; border-left-color: #9da2eb; color: #eef0fc; }
+.rb-file-row > :not(:first-child) { color: #8b93a7; font-size: 10px; font-variant-numeric: tabular-nums; }
+.rb-entry-name { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.rb-entry-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rb-folder-icon { color: #c7ae78; fill: #c7ae7815; }
+.rb-file-icon { color: #9babc4; }
+.rb-link { transform: rotate(45deg); color: var(--rb-muted); }
+.rb-list-summary { display: flex; align-items: center; gap: 6px; padding: 8px 16px; color: var(--rb-muted); font-size: 10px; border-top: 1px solid var(--rb-border); min-height: 30px; }
+.rb-divider { cursor: col-resize; background: #171c27; touch-action: none; }
+.rb-divider:hover, .rb-divider:active { background: #8187b9; }
+.rb-preview-heading { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; min-height: 68px; border-bottom: 1px solid var(--rb-border); background: #10131b; }
+.rb-preview-heading > div:first-child { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.rb-preview-heading strong { font-size: 13px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rb-preview-heading > div > span { font-size: 10px; color: var(--rb-muted); }
+.rb-preview-actions { display: flex; align-items: center; gap: 4px; }
+.rb-preview-actions .rb-download-button { background: #c8cbed; color: #171b2e; border-color: #d5d8f5; }
+.rb-preview-actions .rb-download-button:hover:not(:disabled) { background: #e0e2ff; color: #171b2e; }
+.rb-preview-content { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; position: relative; }
+.rb-document { overflow: auto; padding: 28px; flex: 1; }
+.rb-document .markdown-body { max-width: 880px; margin-inline: auto; font-size: 13px; }
+.rb-image { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 24px; }
+.rb-image img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.rb-source { flex: 1; overflow: auto; margin: 0; padding: 24px; font: 12px/1.7 ui-monospace, monospace; color: #c4ccde; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.rb-notice { padding: 8px 20px; color: #d8bc83; background: #282318; font-size: 11px; }
+.rb-empty { min-height: 150px; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 30px; gap: 12px; color: #626d82; }
+.rb-empty h2 { font-size: 16px; font-weight: 500; color: #c0c7d9; margin: 4px 0 0; letter-spacing: -.02em; }
+.rb-empty p { margin: 0; font-size: 12px; line-height: 1.8; color: var(--rb-muted); overflow-wrap: anywhere; }
+.rb-empty button { border-color: #31394c; margin-top: 4px; }
+.rb-transfers { flex: 0 0 auto; border-top: 1px solid var(--rb-border); background: #11151d; }
+.rb-transfers > header { padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 11px; }
+.rb-transfers > header span { display: flex; align-items: center; gap: 8px; }
+.rb-transfers > header span:last-child { color: #7f899c; font-size: 10px; }
+.rb-transfers b { color: #adafe5; font-weight: 500; font-size: 10px; }
+.rb-no-transfers { font-size: 11px; padding: 2px 16px 14px; color: #7f899c; }
+.rb-transfer-list { max-height: 125px; overflow: auto; }
+.rb-transfer { display: grid; grid-template-columns: 14px minmax(0,1fr) auto 60px; align-items: center; gap: 12px; padding: 7px 16px; border-top: 1px solid #252a3560; }
+.rb-transfer > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.rb-transfer strong { font-size: 11px; font-weight: 500; }
+.rb-transfer > div span, .rb-transfer > span { color: #8490a5; font-size: 10px; }
+.rb-transfer > div > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rb-transfer-complete > svg { color: #84c9b1; }
+.rb-transfer-error > svg, .rb-transfer-error > div span { color: #ed9d9d; }
+.rb-spin { animation: rb-spin 1s linear infinite; }
+@keyframes rb-spin { to { transform: rotate(360deg); } }
+@media (max-width: 900px) { .rb-titlebar > span:not(.rb-readonly) { display: none; } .rb-columns, .rb-file-row { grid-template-columns: minmax(0,1fr) 58px; } .rb-columns > :last-child, .rb-file-row > :last-child { display: none; } .rb-preview-heading { padding: 12px; } .rb-document { padding: 20px; } }
+@media (prefers-reduced-motion: reduce) { .remote-browser button { transition: none; } .rb-spin { animation: none; } }

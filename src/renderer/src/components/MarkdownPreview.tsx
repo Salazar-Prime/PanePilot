@@ -5,6 +5,7 @@ import {
   resolveMarkdownTarget
 } from '../lib/markdown'
 import { loadMarkdownImages } from '../lib/markdownImages'
+import type { FilePreview } from '@shared/types'
 
 export interface MarkdownPreviewAnchor {
   fragment: string
@@ -18,6 +19,8 @@ interface MarkdownPreviewProps {
   anchor?: MarkdownPreviewAnchor | null
   onOpenProjectPath(path: string, fragment: string | null): void
   onError(message: string): void
+  loadImage?(path: string): Promise<FilePreview>
+  openExternal?(url: string): Promise<void>
 }
 
 export function MarkdownPreview({
@@ -26,7 +29,9 @@ export function MarkdownPreview({
   content,
   anchor = null,
   onOpenProjectPath,
-  onError
+  onError,
+  loadImage,
+  openExternal
 }: MarkdownPreviewProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const html = useMemo(() => {
@@ -74,11 +79,11 @@ export function MarkdownPreview({
       input.disabled = true
     }
     return loadMarkdownImages(root, path, (imagePath) =>
-      projectId
+      loadImage ? loadImage(imagePath) : projectId
         ? window.projectConsole.files.preview(projectId, imagePath)
         : Promise.reject(new Error('Relative images require a project folder.'))
     )
-  }, [html, path, projectId])
+  }, [html, path, projectId, loadImage])
 
   useEffect(() => {
     if (!anchor) return
@@ -107,8 +112,7 @@ export function MarkdownPreview({
       return
     }
     if (target.kind === 'external') {
-      void window.projectConsole.system
-        .openExternal(target.url)
+      void (openExternal ?? window.projectConsole.system.openExternal)(target.url)
         .catch((caught) =>
           onError(caught instanceof Error ? caught.message : String(caught))
         )

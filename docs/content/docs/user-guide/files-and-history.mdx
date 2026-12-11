@@ -82,6 +82,36 @@ temporary files, which are removed when the window/app closes normally; abrupt
 termination can leave temporary files for OS cleanup. Opening an SSH PDF transfers
 it from that host to this client, not to an external preview service.
 
+### Remote file browser
+
+In **Command-K**, choose **Explore remote files…** while an SSH project is focused.
+A separate window opens at that project's folder. The connection-specific
+**Explore remote files on…** commands start at the selected host's home folder.
+The main workspace stays open.
+
+This browser can explore any folder readable by that SSH account, including folders
+outside the project. This does not change the project-root restrictions of Files.
+Use the path field, Back/Forward, Parent folder, Home, and project shortcuts to
+navigate. Double-click a folder or select it and press Enter. Filter the current
+listing by name, enable **Hidden** for dotfiles, and drag the divider to resize the
+file list and preview. Command/Control-L focuses the path; Command/Control-R refreshes
+the folder. Large listings show at most 5,000 entries and indicate when incomplete.
+
+Select a file to preview sanitized Markdown, images, text, or a continuously scrolling
+PDF. Text previews are bounded to 1 MB, images to 5 MB, and PDFs to 32 MB. HTML is
+shown as text, not executed. Previews transfer bytes to this Mac without asking you
+to save a download. PDF snapshots use permission-restricted temporary storage and
+are removed when the preview/window closes normally; abrupt termination can leave
+files for OS cleanup. Markdown can load HTTPS images directly, as in project Files.
+
+**Download** opens a native Save dialog and streams the selected remote file to the
+chosen local destination. The transfer area shows received bytes, cancellation, and
+**Reveal** for completed downloads. Up to two transfers can run per window; the last
+20 are shown for that window's lifetime. Closing or reloading the window cancels
+unfinished transfers and removes partial download files. The remote host is read-only:
+there are no upload, rename, delete, or editing controls here. Python 3 and existing
+batch-mode SSH authentication are required; no new account or service is used.
+
 ## LLM Chats
 
 The LLM Chats tab indexes provider-owned archives read-only. Local projects use:

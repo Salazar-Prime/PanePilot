@@ -595,6 +595,7 @@ export interface CodexSubagentSummary {
 }
 
 export interface ProjectConsoleApi {
+  remoteBrowser: { open(input: import('./remoteBrowser').RemoteBrowserOpenInput): Promise<void> }
   powerSaving: import('./powerSaving').PowerSavingApi
   markdownViewer: import('./markdownViewer').MarkdownViewerApi
   updates: import('./appUpdates').AppUpdatesApi
