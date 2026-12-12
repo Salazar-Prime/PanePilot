@@ -28,6 +28,7 @@ import type {
   Project
 } from '@shared/types'
 import { addFileManagementActions } from '../lib/monacoFinderAction'
+import { fileLanguage } from '../lib/fileLanguage'
 import { isMarkdownPath } from '../lib/markdown'
 import { isHtmlPath } from '../lib/htmlPreview'
 import { isPdfPath } from '@shared/pdf'
@@ -1294,7 +1295,7 @@ function FilesPanelInstance({
                 <Editor
                   path={`panepilot-files/${project.id}/${preview.path}`}
                   savedValue={preview.content}
-                  language={languageForPath(preview.path)}
+                  language={fileLanguage(preview.path, preview.content)?.monaco ?? 'plaintext'}
                   theme="vs-dark"
                   value={editing ? draft : preview.content}
                   onChange={(value) =>
@@ -1471,33 +1472,4 @@ function copyableProjectPath(project: Project, relativePath: string): string {
   return project.connectionId === 'local'
     ? fullPath
     : `${project.connectionId.replace(/^ssh:/, '')}:${fullPath}`
-}
-
-function languageForPath(path: string): string {
-  const extension = path.split('.').at(-1)?.toLocaleLowerCase()
-  const languages: Record<string, string> = {
-    c: 'c',
-    cpp: 'cpp',
-    css: 'css',
-    go: 'go',
-    html: 'html',
-    htm: 'html',
-    xhtml: 'html',
-    java: 'java',
-    js: 'javascript',
-    json: 'json',
-    jsx: 'javascript',
-    md: 'markdown',
-    py: 'python',
-    rb: 'ruby',
-    rs: 'rust',
-    sh: 'shell',
-    sql: 'sql',
-    ts: 'typescript',
-    tsx: 'typescript',
-    xml: 'xml',
-    yaml: 'yaml',
-    yml: 'yaml'
-  }
-  return (extension && languages[extension]) || 'plaintext'
 }

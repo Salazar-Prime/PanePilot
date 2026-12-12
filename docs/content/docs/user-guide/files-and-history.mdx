@@ -98,9 +98,15 @@ file list and preview. Command/Control-L focuses the path; Command/Control-R ref
 the folder. Large listings show at most 5,000 entries and indicate when incomplete.
 
 Select a file to preview sanitized Markdown, images, text, or a continuously scrolling
-PDF. Text previews are bounded to 1 MB, images to 5 MB, and PDFs to 32 MB. HTML is
-shown as text, not executed. Previews transfer bytes to this Mac without asking you
-to save a download. PDF snapshots use permission-restricted temporary storage and
+PDF. Code and configuration files get syntax highlighting based on the filename.
+For scripts without an extension, PanePilot also checks the first line for an
+interpreter. Choose **Source** to see highlighted Markdown. HTML appears as
+highlighted source and never executes. Unrecognized formats, unusually dense code,
+and files that take too long to highlight remain readable as plain text.
+
+Text previews are bounded to 1 MB, images to 5 MB, and PDFs to 32 MB.
+Previews transfer bytes to this Mac without asking you to save a download.
+PDF snapshots use permission-restricted temporary storage and
 are removed when the preview/window closes normally; abrupt termination can leave
 files for OS cleanup. Markdown can load HTTPS images directly, as in project Files.
 

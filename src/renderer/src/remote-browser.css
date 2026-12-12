@@ -56,6 +56,7 @@
 .rb-image { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; padding: 24px; }
 .rb-image img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
 .rb-source { flex: 1; overflow: auto; margin: 0; padding: 24px; font: 12px/1.7 ui-monospace, monospace; color: #c4ccde; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.rb-source code { font: inherit; tab-size: 4; }
 .rb-notice { padding: 8px 20px; color: #d8bc83; background: #282318; font-size: 11px; }
 .rb-empty { min-height: 150px; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 30px; gap: 12px; color: #626d82; }
 .rb-empty h2 { font-size: 16px; font-weight: 500; color: #c0c7d9; margin: 4px 0 0; letter-spacing: -.02em; }

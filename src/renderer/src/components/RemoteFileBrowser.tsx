@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, File, FileCode2, FileImage, FileText, Folder, FolderOpen, Home, Loader2, RefreshCw, Search, Server, X } from 'lucide-react'
 import type { FilePreview } from '@shared/types'
 import type { RemoteBrowserApi, RemoteBrowserContext, RemoteBrowserDownload, RemoteBrowserEntry, RemoteBrowserListing } from '@shared/remoteBrowser'
+import { fileLanguage } from '../lib/fileLanguage'
 import { MarkdownPreview, type MarkdownPreviewAnchor } from './MarkdownPreview'
 import { PdfPreview } from './PdfPreview'
+import { RemoteSource } from './RemoteSource'
 import '../remote-browser.css'
 
 const ROW_HEIGHT = 34
@@ -13,7 +15,7 @@ const isMarkdown = (path: string): boolean => /\.(md|markdown|mdown)$/i.test(pat
 const isPdf = (path: string): boolean => /\.pdf$/i.test(path)
 function FileGlyph({ entry }: { entry: Pick<RemoteBrowserEntry, 'name' | 'kind'> }) {
   const Icon = entry.kind === 'directory' ? Folder : /\.(png|jpe?g|svg|webp|gif|bmp|avif)$/i.test(entry.name) ? FileImage
-    : isMarkdown(entry.name) || isPdf(entry.name) ? FileText : /\.(ts|tsx|js|json|css|html|py|sh|tex)$/i.test(entry.name) ? FileCode2 : File
+    : isMarkdown(entry.name) || isPdf(entry.name) ? FileText : fileLanguage(entry.name) ? FileCode2 : File
   return <Icon size={16} className={entry.kind === 'directory' ? 'rb-folder-icon' : 'rb-file-icon'} />
 }
 
@@ -140,7 +142,10 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
 
   const selectedFile = selection?.kind === 'file' ? selection : null
   const activeDownloads = downloads.filter(item => item.state === 'downloading').length
-  const previewLabel = selectedFile && isPdf(selectedFile.name) ? 'PDF preview' : selectedFile && isMarkdown(selectedFile.name) ? 'Markdown preview' : 'Preview'
+  const language = selectedFile && preview && !preview.binary ? fileLanguage(selectedFile.name, preview.content) : undefined
+  const previewLabel = selectedFile && isPdf(selectedFile.name) ? 'PDF preview'
+    : selectedFile && isMarkdown(selectedFile.name) && !source ? 'Markdown preview'
+    : language ? `${language.label} source` : 'Preview'
   return <div className="remote-browser">
     <header className="rb-titlebar">
       <div><Server size={15} /><strong>{context?.connectionName ?? 'Remote files'}</strong><span className="rb-tag">SSH</span></div>
@@ -219,7 +224,7 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
                 : preview.binary ? <div className="rb-empty"><File size={30} /><p>No preview for this file type.</p><button onClick={() => void download(selection.path)} disabled={choosingDestination || activeDownloads >= 2}><ArrowDownToLine size={14} />Download file</button></div>
                 : isMarkdown(selection.name) && !source ? <div className="rb-document"><MarkdownPreview projectId={null} path={selection.path.slice(1)} content={preview.content} anchor={anchor} loadImage={loadImage} openExternal={openExternal} onError={setError}
                   onOpenProjectPath={(path, fragment) => void selectFile({ path: '/' + path, name: path.split('/').pop()!, kind: 'file', size: null, symlink: false, modifiedAt: '' }, fragment)} /></div>
-                  : <pre className="rb-source" tabIndex={0}>{preview.content || 'Empty file'}</pre>}
+                  : <RemoteSource key={selection.path} content={preview.content} grammar={language?.grammar} />}
             </> : null}
         </div>
       </section>

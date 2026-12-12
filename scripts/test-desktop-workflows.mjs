@@ -47,6 +47,7 @@ if (!process.versions.electron) {
     if (process.env.PANEPILOT_COMPILER_SCREENSHOT && await access(join(temp, 'compiler-settings.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_COMPILER_SCREENSHOT, await readFile(join(temp, 'compiler-settings.png')))
     if (process.env.PANEPILOT_LINK_SCREENSHOT && await access(join(temp, 'project-links.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_LINK_SCREENSHOT, await readFile(join(temp, 'project-links.png')))
     if (process.env.PANEPILOT_REMOTE_BROWSER_SCREENSHOT && await access(join(temp, 'remote-browser.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_REMOTE_BROWSER_SCREENSHOT, await readFile(join(temp, 'remote-browser.png')))
+    if (process.env.PANEPILOT_SOURCE_SCREENSHOT && await access(join(temp, 'source.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_SOURCE_SCREENSHOT, await readFile(join(temp, 'source.png')))
     result.sourceRevision = revision
     await mkdir(dirname(output), { recursive: true })
     await writeFile(output, JSON.stringify(result, null, 2) + '\n')
@@ -456,6 +457,9 @@ async function runFixture() {
     await clickText('.workspace-tabs button', 'Files')
     await openFileByNumber('main.tex')
     await waitFor(`!!document.querySelector('.latex-project-workspace [data-file-path="main.tex"].selected')`, 'LaTeX Files uses the same number shortcuts')
+    const sourceEditor = '.latex-project-workspace .file-editor-shell .monaco-editor'
+    await waitFor(`!!document.querySelector('${sourceEditor} .view-lines')`, 'Files opens LaTeX source in Monaco')
+    assert.equal(await withEditor(sourceEditor, 'return editor.getModel().getLanguageId()'), 'latex')
     await clickText('.workspace-tabs button', 'Manuscript')
     steps.push('Command-number opens the displayed file entry in actual terminal and LaTeX workspaces, without switching to a remembered terminal.')
     assert.equal(await evaluate('!!document.querySelector(".latex-autosave-toggle")'), false, 'Autosave is unconditional; no option is exposed.')

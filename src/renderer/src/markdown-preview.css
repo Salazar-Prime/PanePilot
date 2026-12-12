@@ -322,51 +322,60 @@
   --markdown-alert-color: #f85149;
 }
 
-.markdown-body .hljs-comment,
-.markdown-body .hljs-quote {
+/* Shared by Markdown code fences and read-only remote source previews. */
+.hljs .hljs-comment,
+.hljs .hljs-quote {
   color: #8b949e;
 }
 
-.markdown-body .hljs-keyword,
-.markdown-body .hljs-selector-tag,
-.markdown-body .hljs-literal,
-.markdown-body .hljs-type {
+.hljs .hljs-keyword,
+.hljs .hljs-selector-tag,
+.hljs .hljs-literal,
+.hljs .hljs-type {
   color: #ff7b72;
 }
 
-.markdown-body .hljs-title,
-.markdown-body .hljs-title.function_,
-.markdown-body .hljs-section {
+.hljs .hljs-title,
+.hljs .hljs-section {
   color: #d2a8ff;
 }
 
-.markdown-body .hljs-string,
-.markdown-body .hljs-attr,
-.markdown-body .hljs-template-tag,
-.markdown-body .hljs-template-variable {
+.hljs .hljs-string,
+.hljs .hljs-template-tag,
+.hljs .hljs-template-variable {
   color: #a5d6ff;
 }
 
-.markdown-body .hljs-number,
-.markdown-body .hljs-symbol,
-.markdown-body .hljs-bullet,
-.markdown-body .hljs-variable,
-.markdown-body .hljs-regexp {
+.hljs .hljs-number,
+.hljs .hljs-symbol,
+.hljs .hljs-bullet,
+.hljs .hljs-variable,
+.hljs .hljs-attr,
+.hljs .hljs-attribute,
+.hljs .hljs-property,
+.hljs .hljs-regexp {
   color: #79c0ff;
 }
 
-.markdown-body .hljs-built_in,
-.markdown-body .hljs-params,
-.markdown-body .hljs-meta {
+.hljs .hljs-built_in,
+.hljs .hljs-params,
+.hljs .hljs-meta,
+.hljs .hljs-selector-class,
+.hljs .hljs-selector-id {
   color: #ffa657;
 }
 
-.markdown-body .hljs-addition {
+.hljs .hljs-name,
+.hljs .hljs-link {
+  color: #7ee787;
+}
+
+.hljs .hljs-addition {
   color: #aff5b4;
   background: rgb(46 160 67 / 15%);
 }
 
-.markdown-body .hljs-deletion {
+.hljs .hljs-deletion {
   color: #ffdcd7;
   background: rgb(248 81 73 / 15%);
 }
