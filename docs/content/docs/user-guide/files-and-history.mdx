@@ -84,10 +84,12 @@ it from that host to this client, not to an external preview service.
 
 ### Remote file browser
 
-In **Command-K**, choose **Explore remote files…** while an SSH project is focused.
-A separate window opens at that project's folder. The connection-specific
-**Explore remote files on…** commands start at the selected host's home folder.
-The main workspace stays open.
+Right-click an SSH device name in the sidebar and choose **Explore remote files…**
+to open its home folder in a separate window. Your current project stays selected.
+
+**Command-K** offers **Explore remote files…** only when the focused project uses
+SSH. This opens the project's folder. In a split workspace, click the pane you
+want to browse first.
 
 This browser can explore any folder readable by that SSH account, including folders
 outside the project. This does not change the project-root restrictions of Files.

@@ -1899,18 +1899,12 @@ export function App() {
     project, paneDestinationsRef.current[focusedPane], focusedSession
   )
   const commandPaletteCommands: CommandPaletteCommand[] = [
-    ...(project && connections.find(item => item.id === project.connectionId)?.kind === 'ssh' ? [{
+    ...(project && connection?.kind === 'ssh' ? [{
       id: 'action:remote-files', section: 'Current project', label: 'Explore remote files…',
       detail: `${project.name} · Open a separate browser with previews and downloads`,
       keywords: ['ssh', 'sftp', 'filezilla', 'download', 'markdown', 'pdf', 'browser'],
       icon: <FolderOpen size={15} />, action: () => window.projectConsole.remoteBrowser.open({ projectId: project.id })
     }] : []),
-    ...connections.filter(item => item.kind === 'ssh').map(item => ({
-      id: `action:remote-files:${item.id}`, section: 'Connections', label: `Explore remote files on ${item.name}`,
-      detail: 'Browse from the remote home folder in a new window',
-      keywords: ['ssh', 'sftp', 'download', 'files', 'browser'], icon: <FolderOpen size={15} />,
-      action: () => window.projectConsole.remoteBrowser.open({ connectionId: item.id })
-    })),
     {
       id: 'action:markdown-clipboard', section: 'Actions', label: 'Open Markdown from clipboard',
       detail: 'Read Markdown and keep the last 50 previews on this device', keywords: ['paste', 'md', 'preview', 'reader'],
@@ -1956,7 +1950,8 @@ export function App() {
     })) : []),
     ...(connection ? contextualCommands(
       contextItems({ kind: 'connection', connection, x: 0, y: 0 })
-        .filter((item) => item.id !== 'new-project'),
+        // The palette opens the focused project folder. Only the device menu opens home.
+        .filter((item) => item.id !== 'new-project' && item.id !== 'remote-files'),
       { id: `connection:${connection.id}`, section: 'Current connection', detail: connection.name }
     ) : []),
     {
@@ -2155,6 +2150,12 @@ export function App() {
         },
         ...(target.kind === 'ssh'
           ? [
+              {
+                id: 'remote-files',
+                label: 'Explore remote files…',
+                icon: <FolderOpen size={14} />,
+                action: () => window.projectConsole.remoteBrowser.open({ connectionId: target.id })
+              },
               {
                 id: 'test',
                 label: 'Test SSH connection',

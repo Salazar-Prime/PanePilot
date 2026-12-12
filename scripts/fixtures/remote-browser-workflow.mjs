@@ -5,17 +5,63 @@ const delay = ms => new Promise(done => setTimeout(done, ms))
 
 export async function remoteBrowserWorkflow({ api, evaluate, waitFor, clickText, setPaletteQuery, remote, mainWindow, electron, temp, registeredHandlers, browsers }) {
   await waitFor('document.querySelector(".sidebar-brand .brand-mark img")?.naturalWidth>0')
-  // Focus a real SSH project so the palette must use that project's folder.
+  const local = (await api('projects.list()')).find(item => item.connectionId === 'local' && item.type === 'terminal')
+    ?? await api(`projects.create(${JSON.stringify({ name: 'Local browser fixture', connectionId: 'local', folder: join(temp, 'projects', 'terminal'), type: 'terminal' })})`)
   const project = await api(`projects.create(${JSON.stringify({ name: 'Remote browser fixture', connectionId: remote.id, folder: '/fixture/remote', type: 'terminal' })})`)
   mainWindow.webContents.reload()
-  await clickText('.project-row .sidebar-row-main', 'Remote browser fixture')
-  await evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"k",metaKey:true,bubbles:true,cancelable:true}))')
-  await waitFor('!!document.querySelector(".command-palette input")')
-  await setPaletteQuery('explore remote files')
+  await clickText('.project-row .sidebar-row-main', local.name)
+  const rightClick = async selector => {
+    await evaluate(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:90,clientY:105}))`)
+    await waitFor('!!document.querySelector(".context-menu")')
+  }
+  const searchPalette = async () => {
+    await evaluate('window.dispatchEvent(new KeyboardEvent("keydown",{key:"k",metaKey:true,bubbles:true,cancelable:true}))')
+    await waitFor('!!document.querySelector(".command-palette input")')
+    await setPaletteQuery('explore remote files')
+    await waitFor('document.querySelector(".command-palette input").value==="explore remote files"')
+  }
+  const dismiss = async () => {
+    await evaluate('document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))')
+    await waitFor('!document.querySelector(".command-palette, .context-menu")')
+  }
+  const nextBrowser = async () => {
+    for (let attempt = 0; attempt < 150 && !browsers.length; attempt++) await delay(20)
+    assert.equal(browsers.length, 1)
+    return browsers.shift()
+  }
+
+  await rightClick('[data-sidebar-connection-id="local"] .connection-heading')
+  assert.equal(await evaluate('document.querySelector(".context-menu").textContent.includes("Explore remote files")'), false)
+  await dismiss()
+  await rightClick(`[data-sidebar-connection-id="${remote.id}"] .connection-heading`)
+  await clickText('.context-menu button span', 'Explore remote files…')
+  const home = await nextBrowser()
+  try {
+    for (let attempt = 0; attempt < 150; attempt++) {
+      if (await home.webContents.executeJavaScript('!!document.querySelector(".rb-file-row")')) break
+      await delay(20)
+    }
+    const context = await home.webContents.executeJavaScript('window.remoteBrowser.context()')
+    assert.equal(context.connectionId, remote.id)
+    assert.equal(context.projectName, null)
+    assert.equal(context.initialPath, '~')
+    assert.equal(await home.webContents.executeJavaScript('!!document.querySelector(".rb-file-row")'), true)
+    assert.equal(await evaluate('document.querySelector(".project-identity strong").textContent'), local.name)
+  } finally { home.destroy() }
+
+  // An SSH project in the other pane must not add any browser commands.
+  await rightClick(`[data-sidebar-project-id="${project.id}"] .project-row`)
+  await clickText('.context-menu button span', 'Open in split pane')
+  await waitFor('document.querySelectorAll(".workspace-pane[aria-hidden=false]").length===1')
+  await evaluate(`document.querySelector('.workspace-pane').dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))`)
+  await searchPalette()
+  assert.equal(await evaluate('!!document.querySelector(".command-empty")'), true)
+  await dismiss()
+  await evaluate(`document.querySelector('.workspace-pane[aria-hidden=false]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))`)
+  await searchPalette()
+  assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".command-copy strong"), item => item.textContent)'), ['Explore remote files…'])
   await clickText('.command-copy strong', 'Explore remote files…')
-  for (let attempt = 0; attempt < 150 && !browsers.length; attempt++) await delay(20)
-  assert.equal(browsers.length, 1)
-  const browser = browsers[0]
+  const browser = await nextBrowser()
   const run = code => browser.webContents.executeJavaScript(code, true).catch(error => { throw new Error(`${code}\n${error.message}`) })
   const until = async code => {
     for (let attempt = 0; attempt < 300; attempt++) { if (await run(code)) return; await delay(20) }
