@@ -647,17 +647,6 @@ export function LatexManuscript({
   }, [project.id, path, visible, loading])
 
   useEffect(() => {
-    function saveShortcut(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLocaleLowerCase() === 's') {
-        event.preventDefault()
-        if (dirty && !saving && !inlineBusy) void save()
-      }
-    }
-    window.addEventListener('keydown', saveShortcut)
-    return () => window.removeEventListener('keydown', saveShortcut)
-  }, [dirty, saving, inlineBusy, draft, path])
-
-  useEffect(() => {
     if (
       !dirty ||
       diskConflict != null ||
@@ -1602,6 +1591,9 @@ export function LatexManuscript({
               <CodeMirrorLatexEditor
                 path={`panepilot-latex/${project.id}/${path}`}
                 value={draft} savedValue={savedContent} readOnly={loading || busyInlineEditId != null} references={references.index}
+                onSave={() => {
+                  if (visible && dirty && !saving && !inlineBusy) void save()
+                }}
                 onChange={(value) => {
                   editVersionRef.current++
                   currentSourceRef.current.draft = value

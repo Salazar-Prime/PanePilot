@@ -19,7 +19,7 @@ if (!process.versions.electron) {
     const { build } = await import('vite')
     await build({ configFile: false, root: temp, base: './', logLevel: 'warn',
       resolve: { alias: { '@shared': join(root, 'src/shared') } },
-      define: { 'process.env.NODE_ENV': '"production"' }, esbuild: { jsx: 'automatic' },
+      define: { 'process.env.NODE_ENV': '"production"' }, esbuild: { jsx: 'automatic', jsxDev: false },
       build: { outDir: join(temp, 'dist'), chunkSizeWarningLimit: 11000 } })
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE
     process.exitCode = await new Promise((done, reject) => {
@@ -64,6 +64,13 @@ if (!process.versions.electron) {
       assert.equal(await evaluate('!!document.querySelector(".latex-editor-engine, .monaco-editor")'), false)
       await evaluate(`Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});window.confirm=()=>true;document.dispatchEvent(new Event('visibilitychange'))`)
       await wait('window.fixture.text().includes("This sentence is too long.")')
+      await evaluate(`window.fixture.insert(0, '% Save shortcut test\\n')`)
+      await wait('!!document.querySelector(".latex-unsaved")')
+      const saveKey = `new KeyboardEvent('keydown',{key:'s',code:'KeyS',metaKey:true,bubbles:true,cancelable:true})`
+      assert.equal(await evaluate(`document.body.dispatchEvent(${saveKey})`), true, 'Another control owns its own Save shortcut')
+      assert.equal(await evaluate('window.fixture.saved().startsWith("% Save shortcut test")'), false)
+      assert.equal(await evaluate(`window.fixture.view().focus();window.fixture.view().contentDOM.dispatchEvent(${saveKey})`), false, 'CodeMirror handles Save')
+      assert.equal(await evaluate('window.fixture.saved().startsWith("% Save shortcut test")'), true, 'Manual save completes before autosave')
       await evaluate(`window.fixture.select(${JSON.stringify(String.raw`f(x) = \frac{x^2}{1+x}`)})`)
       assert.equal(await evaluate(`window.fixture.previewMath()`), true, 'The math preview shortcut is handled by the editor')
       await wait('!!document.querySelector(".latex-math-preview .katex")')
@@ -231,7 +238,7 @@ window.fixture={view,text:()=>view().state.doc.toString(),saved,pending:()=>job,
 window.projectConsole={latex:{referenceIndex:async()=>({citations:[{key:'project2026',title:'Project-wide bibliography',author:'A. Writer',year:'2026',path:'refs/library.bib'}],labels:[{key:'sec:other',path:'chapters/other.tex'}],files:3,truncated:false,warnings:[]}),readSource:async(id,path,revision)=>({path,revision:String(sources.get(id)??initial),content:revision===(sources.get(id)??initial)?null:sources.get(id)??initial}),
 saveSource:async(id,path,content,expected)=>{const before=sources.get(id)??initial;if(before!==expected&&before!==content)return{saved:false,file:{path,revision:before,content:before}};sources.set(id,content);return{saved:true,file:{path,revision:content,content}}}},files:{preview:async(id,path)=>({path,content:sources.get(id)??initial,binary:false,truncated:false}),showInFolder:async()=>{}},system:{}};
 const sharedInitial=${JSON.stringify('Initial shared source\r\nSecond source line')};
-function Shared(){const[state,setState]=useState({first:true,second:false,a:sharedInitial,b:sharedInitial});sharedPatch=update=>setState(current=>({...current,...update}));return <div className="shared-panes">{state.first&&<div><CodeMirrorLatexEditor path="panepilot-latex/shared-fixture/main.tex" value={state.a} savedValue={sharedInitial} readOnly={false} onChange={a=>setState(current=>({...current,a}))} onMount={()=>{}} graphicPreview={async()=>null} openGraphic={()=>{}}/></div>}{state.second&&<div><CodeMirrorLatexEditor path="panepilot-latex/shared-fixture/main.tex" value={state.b} savedValue={sharedInitial} readOnly={false} onChange={b=>setState(current=>({...current,b}))} onMount={()=>{}} graphicPreview={async()=>null} openGraphic={()=>{}}/></div>}</div>}
+function Shared(){const[state,setState]=useState({first:true,second:false,a:sharedInitial,b:sharedInitial});sharedPatch=update=>setState(current=>({...current,...update}));return <div className="shared-panes">{state.first&&<div><CodeMirrorLatexEditor path="panepilot-latex/shared-fixture/main.tex" value={state.a} savedValue={sharedInitial} readOnly={false} onSave={()=>{}} onChange={a=>setState(current=>({...current,a}))} onMount={()=>{}} graphicPreview={async()=>null} openGraphic={()=>{}}/></div>}{state.second&&<div><CodeMirrorLatexEditor path="panepilot-latex/shared-fixture/main.tex" value={state.b} savedValue={sharedInitial} readOnly={false} onSave={()=>{}} onChange={b=>setState(current=>({...current,b}))} onMount={()=>{}} graphicPreview={async()=>null} openGraphic={()=>{}}/></div>}</div>}
 function App(){const[state,setState]=useState({project:'local',visible:true,nonce:0,shared:false,histories:[],section:null});patch=update=>setState(current=>({...current,...update}));const id=state.project;
 const details={projectId:id,mainFile:'main.tex',contextFolder:'context',overleafUrl:null,compiler:'auto'};
 const workspace={details,contextAvailable:true,sections:[{id:'intro',projectId:id,title:'Introduction',level:2,sourceFile:'main.tex',startLine:3,endLine:160,ordinal:0}]};

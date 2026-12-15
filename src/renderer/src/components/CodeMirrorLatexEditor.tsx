@@ -23,6 +23,7 @@ interface Props {
   savedValue: string
   readOnly: boolean
   onChange(value: string): void
+  onSave(): void
   onMount(editor: LatexEditorHandle): void
   graphicPreview(line: string, column: number): Promise<{ path: string; preview: FilePreview } | null>
   openGraphic(path: string): void
@@ -147,6 +148,10 @@ function CodeMirrorDocument(props: Props) {
         y: Math.max(8, Math.min(y, window.innerHeight - 130)),
         actions: [...actions.values()].filter((action) => action.precondition !== 'editorHasSelection' || selected) })
     }
+    const save = () => {
+      if (!view.state.readOnly) live.current.onSave()
+      return true
+    }
     const undo = (redo: boolean) => {
       if (view.state.readOnly) return false
       model.pushStackElement()
@@ -185,6 +190,7 @@ function CodeMirrorDocument(props: Props) {
         readonly.current.of(EditorState.readOnly.of(props.readOnly)),
         EditorView.contentAttributes.of({ 'aria-label': 'LaTeX source editor', spellcheck: 'false' }),
         keymap.of([
+          { key: 'Mod-s', run: save }, { mac: 'Ctrl-s', run: save },
           { key: 'Mod-z', run: () => undo(false) }, { key: 'Mod-Shift-z', run: () => undo(true) },
           { key: 'Mod-y', run: () => undo(true) },
           { key: 'Mod-Shift-m', run: () => { previewMath(); return true } },
