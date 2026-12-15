@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PanePilot — LaTeX workspace studies</title>
+  <link rel="stylesheet" href="workspace.css">
+  <script src="workspace.js" defer></script>
+</head>
+<body>
+  <main id="screen" aria-label="PanePilot LaTeX design mockup"></main>
+  <nav id="gallery" aria-label="Concepts">
+    <div id="choices">
+      <button data-view="1"><kbd>1</kbd>Quiet desk</button>
+      <button data-view="2"><kbd>2</kbd>Proof split</button>
+      <button data-view="3"><kbd>3</kbd>Focus</button>
+      <button data-view="4"><kbd>4</kbd>Review</button>
+    </div>
+    <span id="explain" aria-live="polite"></span>
+    <button data-tool="keys"><kbd>?</kbd> Shortcuts</button>
+  </nav>
+  <dialog id="keys" aria-label="LaTeX shortcuts on Mac">
+    <header><strong>LaTeX shortcuts</strong><span>Mac</span><button data-tool="close">Close &nbsp; Esc</button></header>
+    <p>In PanePilot press <kbd>⌘ /</kbd>, release, then choose a letter. You can also hold Control and tap ? three times.</p>
+    <div class="tips">
+      <span><kbd>M</kbd> Manuscript</span><span><kbd>P</kbd> PDF Preview</span>
+      <span><kbd>A</kbd> Actions</span><span><kbd>N</kbd> Notes</span>
+      <span><kbd>F</kbd> Files</span><span><kbd>C</kbd> LLM Chats</span>
+      <span><kbd>H</kbd> Activity</span><span><kbd>S</kbd> Swap panes</span>
+    </div>
+    <dl>
+      <dt>Writing chat by number · in Files, row by number</dt><dd>⌘ 1 – 9</dd>
+      <dt>Previous / next writing chat</dt><dd>⌘ ⇧ [ / ]</dd>
+      <dt>Preview math under the cursor</dt><dd>⌘ ⇧ M</dd>
+      <dt>Save the focused manuscript now</dt><dd>⌘ S</dd>
+      <dt>Command, citation or label suggestions</dt><dd>⌃ Space &nbsp; or &nbsp; ⌥ I</dd>
+      <dt>Choose and accept a suggestion</dt><dd>↑ ↓ &nbsp; Return</dd>
+      <dt>Next / previous snippet field or indent / outdent</dt><dd>Tab &nbsp; / &nbsp; ⇧ Tab</dd>
+      <dt>Find and replace</dt><dd>⌘ F</dd>
+      <dt>Next / previous match</dt><dd>⌘ G &nbsp; / &nbsp; ⌘ ⇧ G</dd>
+      <dt>Go to line</dt><dd>⌘ ⌥ G</dd>
+      <dt>Fold / unfold environment</dt><dd>⌘ ⌥ [ / ]</dd>
+      <dt>Fold / unfold all</dt><dd>⌃ ⌥ [ / ]</dd>
+      <dt>Move lines · add Shift to duplicate</dt><dd>⌥ ↑ / ↓</dd>
+      <dt>Undo / redo</dt><dd>⌘ Z &nbsp; / &nbsp; ⌘ ⇧ Z</dd>
+      <dt>Resize the focused chat divider</dt><dd>← / → &nbsp; Home / End</dd>
+      <dt>Selection actions, including AI and comments</dt><dd>⇧ F10</dd>
+      <dt>Submit a chat, edit prompt or comment</dt><dd>⌘ Return</dd>
+      <dt>Close a prompt or math preview</dt><dd>Esc</dd>
+    </dl>
+    <p>In the manuscript itself, ⌘ Return inserts a blank line. Use Recompile in PDF Preview to update the PDF.</p>
+  </dialog>
+</body>
+</html>
