@@ -10,7 +10,7 @@ import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import type { FilePreview } from '@shared/types'
 import { monaco } from '../lib/monaco'
 import { releaseEditorModel, retainEditorModel, recordEditorSave } from '../lib/ManagedEditor'
-import type { LatexEditorAction, LatexEditorHandle } from '../lib/latexEditorAdapter'
+import type { LatexEditorAction, LatexEditorHandle, ReviewMark } from '../lib/latexEditorAdapter'
 import { latexCodeMirrorCompletions, latexCodeMirrorHighlighting, latexCodeMirrorLanguage,
   latexEnvironmentFolding } from '../lib/latexCodeMirrorLanguage'
 import { useModalEscape } from '../lib/modalEscape'
@@ -49,6 +49,43 @@ const decorations = StateField.define<DecorationSet>({
   },
   provide: (field) => EditorView.decorations.from(field)
 })
+
+const setReview = StateEffect.define<DecorationSet>()
+const reviewLayer = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    for (const effect of transaction.effects) if (effect.is(setReview)) return effect.value
+    return value.map(transaction.changes)
+  },
+  provide: field => EditorView.decorations.from(field)
+})
+
+// UI only: a struck-out original must never enter the source, clipboard
+// selection, undo stack or a save. The complete pair lives in the inspector.
+class ReviewWidget extends WidgetType {
+  constructor(private mark: ReviewMark) { super() }
+  toDOM() {
+    const { number, selected, before, reveal } = this.mark
+    const node = document.createElement('span')
+    node.className = 'latex-review-tag ' + (before == null ? 'comment' : 'edit')
+    const pin = document.createElement('button')
+    pin.type = 'button'
+    pin.textContent = String(number)
+    pin.title = `Review ${before == null ? 'comment' : 'edit'} ${number}`
+    pin.setAttribute('aria-label', pin.title)
+    pin.setAttribute('aria-pressed', String(selected))
+    pin.onmousedown = event => event.preventDefault()
+    pin.onclick = reveal
+    node.append(pin)
+    if (before) {
+      const removed = document.createElement('del')
+      removed.textContent = before.length > 64 ? before.slice(0, 63) + '…' : before
+      removed.title = before
+      node.append(removed)
+    }
+    return node
+  }
+}
 
 class DeletedSourceWidget extends WidgetType {
   constructor(private node: HTMLElement) { super() }
@@ -182,7 +219,7 @@ function CodeMirrorDocument(props: Props) {
     const view = new EditorView({
       parent: container.current,
       state: EditorState.create({ doc: model.getValue(), extensions: [
-        theme, decorations, keyboardMath, latexCodeMirrorLanguage, latexCodeMirrorHighlighting,
+        theme, decorations, reviewLayer, keyboardMath, latexCodeMirrorLanguage, latexCodeMirrorHighlighting,
         latexEnvironmentFolding, lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(),
         drawSelection(), dropCursor(), bracketMatching(), indentOnInput(), indentUnit.of('  '),
         closeBrackets(), foldGutter(), EditorView.lineWrapping, highlightSelectionMatches(),
@@ -296,6 +333,22 @@ function CodeMirrorDocument(props: Props) {
 
     const handle: LatexEditorHandle = {
       getModel: () => model,
+      setReviewMarks: marks => {
+        if (disposed || (!marks.length && !view.state.field(reviewLayer).size)) return
+        const ranges: Range<Decoration>[] = []
+        for (const mark of marks) {
+          const from = offset(mark.from)
+          const to = offset(mark.to)
+          ranges.push(Decoration.widget({ widget: new ReviewWidget(mark), side: -1 }).range(from))
+          if (mark.before != null && to > from) {
+            ranges.push(Decoration.mark({ class: 'latex-review-added' }).range(from, to))
+          }
+          if (mark.selected) {
+            ranges.push(Decoration.line({ class: 'latex-review-current' }).range(view.state.doc.lineAt(from).from))
+          }
+        }
+        view.dispatch({ effects: setReview.of(Decoration.set(ranges, true)) })
+      },
       getSelection: () => monaco.Selection.fromPositions(position(view.state.selection.main.anchor), position(view.state.selection.main.head)),
       setSelection: (range) => {
         const selection = 'startLineNumber' in range ? range : monaco.Selection.liftSelection(range)

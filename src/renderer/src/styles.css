@@ -5236,15 +5236,6 @@ select:focus-visible {
   overflow: hidden;
 }
 
-.latex-workbench-main > .latex-manuscript {
-  width: 100%;
-  flex: 1;
-}
-
-.latex-workbench-main > .workspace-panel-cache {
-  width: 100%;
-}
-
 .latex-agent-resizer {
   position: relative;
   min-width: 0;
@@ -5287,15 +5278,126 @@ select:focus-visible {
 }
 
 .latex-workbench.chat-hidden > .latex-agent-resizer,
-.latex-workbench.chat-hidden > .latex-agent-pane {
+.latex-inspector[data-tool="closed"],
+.latex-inspector:not([data-tool="chat"]) > .latex-agent-pane,
+.latex-inspector[data-tool="chat"] > .latex-inspector-content {
+  display: none;
+}
+
+.latex-workbench {
+  position: relative;
+  container: latex-workbench / inline-size;
+}
+
+.latex-workbench-main > .workspace-panel-cache {
+  min-width: 0;
+  container: latex-page / inline-size;
+}
+
+.latex-inspector {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  container: inspector / inline-size;
+  background: #10131b;
+}
+
+.latex-inspector-content,
+.latex-inspector > .latex-agent-pane {
+  flex: 1;
+  min-height: 0;
+}
+
+.latex-inspector > .latex-tools,
+.latex-source-toolbar,
+.latex-outline > header,
+.latex-review > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 41px;
+  padding: 0 9px;
+  border-bottom: 1px solid #293040;
+  background: #12161f;
+}
+
+.latex-tools,
+.latex-modes,
+.latex-source-identity,
+.latex-review-filter {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.latex-source-toolbar button,
+.latex-inspector > .latex-tools button,
+.latex-review button:not(.latex-inline-history-summary) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 5px;
+  padding: 0 7px;
+  height: 27px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #9aa7bc;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.latex-source-toolbar button:hover:not(:disabled),
+.latex-inspector > .latex-tools button:hover,
+.latex-review button:hover:not(:disabled) {
+  background: #ffffff0c;
+  color: #e6edff;
+}
+
+.latex-tools .latex-tools-hide {
+  margin-left: auto;
+}
+
+.latex-inspector > .latex-tools button[aria-pressed=true],
+.latex-review-filter button[aria-pressed=true],
+.latex-modes button[aria-pressed=true] {
+  color: #bdcaff;
+  background: #252e48;
+}
+
+.latex-inspector > .latex-tools .latex-comments-toggle[aria-pressed=true] {
+  color: #efc778;
+  background: #332b20;
+}
+
+.latex-inspector > .latex-tools .latex-inline-chat-button[aria-pressed=true] {
+  color: #85d5bf;
+  background: #19332e;
+}
+
+.latex-modes {
+  margin-left: 4px;
+  padding-left: 7px;
+  border-left: 1px solid #303747;
+}
+
+.latex-modes button[aria-pressed=false] span,
+.latex-source-toolbar .latex-tools span,
+.latex-source-toolbar .latex-map-open {
   display: none;
 }
 
 .latex-manuscript {
+  position: relative;
   display: grid;
+  grid-template-columns: clamp(162px, 22%, 228px) minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
-  grid-template-columns: 204px minmax(0, 1fr);
+  background: #10131b;
 }
 
 .latex-manuscript.map-hidden {
@@ -5306,248 +5408,342 @@ select:focus-visible {
   display: none;
 }
 
+.latex-manuscript.map-hidden .latex-map-open {
+  display: inline-flex;
+}
+
 .latex-outline {
   display: flex;
-  min-width: 0;
-  min-height: 0;
   flex-direction: column;
-  border-right: 1px solid #222731;
-  background: #0c0f15;
-}
-
-.latex-outline > header,
-.latex-agent-heading {
-  display: flex;
-  height: 56px;
-  flex: 0 0 56px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 11px 0 13px;
-  border-bottom: 1px solid #232832;
-}
-
-.latex-outline > header {
-  display: grid;
-  align-content: center;
-  grid-template-columns: minmax(0, 1fr) 25px 25px;
-  grid-template-rows: auto 25px;
-}
-
-.latex-outline > header .eyebrow {
-  width: auto;
-  grid-column: 1 / -1;
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid #293040;
+  background: #10141d;
 }
 
 .latex-outline > header strong {
-  color: #d4d8e1;
-  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  font-size: 13px;
+  margin-right: auto;
+  padding-left: 5px;
+  color: #99a7bf;
+  font-size: 10px;
   font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
 }
 
 .latex-outline > header .icon-button {
-  width: 25px;
-  height: 25px;
-  margin-left: 0;
+  width: 24px;
+  height: 24px;
 }
 
 .latex-outline-main,
 .latex-section-list button,
 .latex-context-link {
   display: flex;
-  width: 100%;
-  min-width: 0;
   align-items: center;
-  gap: 7px;
-  color: #79818f;
+  gap: 9px;
+  padding: 8px 10px;
+  margin: 0 8px;
+  color: #a9b3c5;
   border: 0;
+  border-radius: 5px;
   background: transparent;
+  font-size: 12px;
   text-align: left;
 }
 
 .latex-outline-main {
-  min-height: 48px;
-  padding: 6px 10px;
-  border-bottom: 1px solid #1e232c;
+  flex: none;
+  margin-block: 10px 4px;
+  color: #dbe1ef;
 }
 
-.latex-outline-main:hover,
-.latex-outline-main.active,
-.latex-section-list button:hover,
-.latex-section-list button.active {
-  color: #d8dce5;
-  background: #171b23;
+.latex-outline-main > svg,
+.latex-context-link > svg {
+  flex: none;
+  color: #9aaeff;
 }
 
-.latex-outline-main.active,
-.latex-section-list button.active {
-  box-shadow: inset 2px 0 0 var(--latex-mint);
+.latex-outline button:hover:not(:disabled) {
+  background: #ffffff08;
 }
 
-.latex-outline-main > span,
-.latex-section-list button > span,
-.latex-context-link > span {
-  display: flex;
+.latex-outline button.active {
+  color: #9ee3ce;
+  background: #19332f;
+}
+
+.latex-outline button > span {
   min-width: 0;
   flex: 1;
-  flex-direction: column;
-  gap: 3px;
 }
 
-.latex-outline-main strong,
-.latex-section-list strong,
-.latex-context-link strong {
-  overflow: hidden;
-  color: inherit;
-  font-size: 9px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.latex-outline-main small,
-.latex-section-list small,
+.latex-outline button strong,
 .latex-context-link small {
+  display: block;
   overflow: hidden;
-  color: #505865;
-  font-family: "SFMono-Regular", "Cascadia Code", monospace;
-  font-size: 7px;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 500;
 }
 
-.latex-outline-main em,
-.latex-section-list em {
-  display: grid;
-  min-width: 16px;
-  height: 16px;
-  place-items: center;
-  padding: 0 4px;
-  color: #9eaae8;
-  border: 1px solid #39446c;
-  border-radius: 8px;
-  background: #1c233d;
-  font-size: 7px;
-  font-style: normal;
+.latex-outline em,
+.latex-outline small {
+  font: 10px/1.5 "SFMono-Regular", Menlo, monospace;
+  color: #8996ae;
+}
+
+.latex-outline em {
+  color: #a6b7ff;
 }
 
 .latex-section-list {
   min-height: 0;
   flex: 1;
-  overflow-y: auto;
-  padding: 6px;
+  overflow: auto;
+  padding: 0 8px;
 }
 
 .latex-section-list button {
-  min-height: 37px;
-  padding: 5px 8px;
-  border-radius: 5px;
+  width: 100%;
+  margin: 1px 0;
+  padding-block: 7px;
 }
 
-.latex-section-list button > svg {
-  flex: 0 0 auto;
-  color: #4d5663;
+.latex-section-list small {
+  min-width: 18px;
+  text-align: center;
+}
+
+.latex-section-list .active small {
+  color: #85d5bf;
 }
 
 .latex-section-list p {
-  margin: 17px 9px;
-  color: #5e6673;
-  font-size: 8px;
-  line-height: 1.55;
-}
-
-.latex-section-list code {
-  color: #8e99d4;
-  font-size: 8px;
+  padding: 0 8px;
+  color: #939fb4;
+  font-size: 11px;
+  line-height: 1.6;
 }
 
 .latex-context-link {
-  min-height: 50px;
-  padding: 8px 11px;
-  border-top: 1px solid #232832;
-  color: #75bca5;
+  margin-block: 7px;
+  border-radius: 0;
+  border-top: 1px solid #293040;
+}
+
+.latex-context-link small {
+  font: 10px/1.6 system-ui, sans-serif;
 }
 
 .latex-context-link.missing {
-  cursor: not-allowed;
-  color: #555d68;
-  opacity: 0.65;
+  opacity: .7;
 }
 
 .latex-source-pane {
-  container-type: inline-size;
   display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
-  flex-direction: column;
-  background: var(--latex-paper);
+  container: source / inline-size;
 }
 
 .latex-source-toolbar {
-  display: flex;
-  height: 48px;
-  flex: 0 0 48px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px 0 13px;
-  border-bottom: 1px solid #242933;
-  background: #0e1117;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.latex-source-toolbar > svg {
-  color: #7fc9b1;
-}
-
-.latex-source-toolbar > div {
-  display: flex;
-  min-width: 0;
+.latex-source-identity {
   flex: 1;
-  flex-direction: column;
-  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  gap: 6px;
+  margin-left: 4px;
+  color: #939fb4;
+  font-size: 11px;
 }
 
-.latex-source-toolbar strong {
+.latex-source-identity svg {
+  flex: none;
+}
+
+.latex-source-identity strong,
+.latex-source-identity span {
   overflow: hidden;
-  color: #cbd0d9;
-  font-family: "SFMono-Regular", "Cascadia Code", monospace;
-  font-size: 9px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.latex-source-toolbar span {
-  overflow: hidden;
-  color: #5e6673;
-  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  font-size: 9px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.latex-source-identity strong {
+  color: #dce2ee;
+  font-weight: 600;
+  flex-shrink: .3;
 }
 
-.latex-source-toolbar .primary-button,
-.latex-source-toolbar .secondary-button {
-  height: 27px;
-  padding: 0 9px;
-  font-size: 8px;
+.latex-source-toolbar .latex-save-chip {
+  color: #85d5bf;
+  opacity: 1;
 }
 
-.latex-layout-button {
+.latex-unsaved {
+  color: #efc778;
+}
+
+.latex-source-meta {
   display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 5px;
-  color: #7c8593;
-  border-color: #303642;
-  background: #141820;
+  justify-content: end;
+  gap: 17px;
+  padding: 6px 14px;
+  color: #919fb6;
+  border-top: 1px solid #232936;
+  font: 10px "SFMono-Regular", Menlo, monospace;
 }
 
-.latex-layout-button:hover,
-.latex-layout-button:focus-visible,
-.latex-comments-toggle.active {
-  color: #e3d3b7;
-  border-color: #715a36;
-  outline: none;
-  background: #251e14;
+.latex-source-meta span:first-child {
+  margin-right: auto;
+}
+
+.latex-manuscript .cm-editor {
+  font-size: 13px;
+  background: #10131b;
+}
+
+.latex-manuscript .cm-editor .cm-scroller {
+  line-height: 22px;
+}
+
+.latex-manuscript .cm-editor .cm-gutters {
+  background: #10131b;
+  color: #69778f;
+  font-size: 11px;
+}
+
+.latex-manuscript .cm-editor .cm-activeLine,
+.latex-manuscript .cm-editor .cm-activeLineGutter {
+  background: #171e2a;
+}
+
+.latex-manuscript .cm-editor .latex-proof-source {
+  background: #efc77820;
+  box-shadow: inset 2px 0 #efc778;
+}
+
+.latex-manuscript[data-layout="focus"] .latex-editor-shell {
+  width: min(92%, 900px);
+  justify-self: center;
+}
+
+.latex-manuscript[data-layout="focus"] .cm-editor {
+  font-size: 16px;
+}
+
+.latex-manuscript[data-layout="focus"] .cm-editor .cm-scroller {
+  line-height: 28px;
+}
+
+.latex-focus-rail {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+  max-height: 65%;
+  width: 34px;
+  overflow: auto;
+  scrollbar-width: none;
+  padding: 6px;
+  border-radius: 0 9px 9px 0;
+  transition: width .16s ease, background .16s ease;
+}
+
+.latex-focus-rail:is(:hover, :focus-within) {
+  width: min(285px, 90%);
+  background: #171c28;
+  box-shadow: 0 6px 22px #05060966;
+}
+
+.latex-focus-rail button {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 2px;
+  background: none;
+  border: 0;
+  color: #a8b3ca;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.latex-focus-rail button::before {
+  content: "";
+  flex: 0 0 13px;
+  background: #455068;
+  height: 2px;
+}
+
+.latex-focus-rail button:is([aria-current=true], :hover) {
+  color: #b6c5ff;
+}
+
+.latex-focus-rail button:is([aria-current=true], :hover)::before {
+  background: #a6b7ff;
+  flex-basis: 17px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .latex-focus-rail { transition: none; }
+}
+
+@container source (max-width: 700px) {
+  .latex-source-toolbar .latex-show-in-pdf span,
+  .latex-source-toolbar .latex-save-chip span { display: none; }
+}
+
+@container source (max-width: 470px) {
+  .latex-modes span, .latex-source-identity span, .latex-source-identity svg { display: none; }
+  .latex-source-toolbar { gap: 1px; padding: 0 4px; }
+  .latex-source-toolbar button { padding: 0 5px; }
+}
+
+@container source (max-width: 335px) {
+  .latex-source-toolbar button { padding: 0 3px; }
+  .latex-modes { margin: 0; padding-left: 3px; }
+  .latex-source-meta span:nth-child(2) { display: none; }
+}
+
+@container inspector (max-width: 309px) {
+  .latex-inspector > .latex-tools button { padding: 0 4px; }
+  .latex-inspector > .latex-tools button[aria-pressed=false] span { display: none; }
+}
+
+@container latex-page (max-width: 655px) {
+  .latex-manuscript { grid-template-columns: minmax(0, 1fr); }
+  .latex-outline, .latex-focus-rail { display: none; }
+  .latex-source-toolbar .latex-map-open { display: inline-flex; }
+}
+
+.latex-manuscript.map-floating > .latex-outline {
+  display: flex;
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: min(250px, 90%);
+  z-index: 10;
+  box-shadow: 12px 0 30px #06091366;
+}
+
+@container latex-workbench (max-width: 690px) {
+  .latex-workbench > .latex-agent-resizer { display: none; }
+  .latex-workbench-main { grid-column: 1 / -1; }
+  .latex-inspector {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(var(--latex-chat-width, 352px), 95%);
+    border-left: 1px solid #303747;
+    z-index: 12;
+    box-shadow: -12px 0 30px #06091366;
+  }
+  .latex-workbench[data-mode="proof"] .latex-workbench-main { flex-direction: column; }
 }
 
 .latex-save-error {
@@ -5589,59 +5785,6 @@ select:focus-visible {
 
 .latex-source-conflict { flex-wrap: wrap; }
 .latex-source-conflict > button { width: auto; min-height: 24px; padding: 3px 7px; border: 1px solid #73434c; border-radius: 4px; white-space: nowrap; }
-
-.latex-inline-chat-button {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 5px;
-  color: #7d8798;
-  border-color: #303746;
-  background: #151922;
-}
-
-.latex-inline-chat-button.available {
-  color: #b6c0f4;
-  border-color: #46527d;
-  background: #1a2033;
-}
-
-/* Keep the narrow-pane rules after the shared button dimensions. */
-@container (max-width: 600px) {
-  .latex-source-toolbar .latex-show-in-pdf { font-size: 0; gap: 0; width: 27px; padding: 0; justify-content: center; }
-}
-@container (max-width: 420px) {
-  .latex-source-toolbar { gap: 4px; padding-inline: 6px; }
-  .latex-source-toolbar .latex-layout-button, .latex-source-toolbar .latex-inline-chat-button { font-size: 0; gap: 0; width: 27px; padding: 0; justify-content: center; }
-}
-
-.latex-inline-chat-button:hover,
-.latex-inline-chat-button[aria-expanded="true"] {
-  color: #e4e8ff;
-  border-color: #6473b4;
-  background: #222b49;
-}
-
-.latex-unsaved,
-.latex-file-change-count {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 6px;
-  border-radius: 8px;
-  font-size: 7px;
-  white-space: nowrap;
-}
-
-.latex-unsaved {
-  color: #ddb16d;
-  background: #33271a;
-}
-
-.latex-file-change-count {
-  color: #9bacef;
-  background: #1d2541;
-}
 
 .latex-change-ribbon {
   display: flex;
@@ -5703,10 +5846,6 @@ select:focus-visible {
   min-width: 0;
   min-height: 0;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr) 252px;
-}
-
-.latex-manuscript.comments-hidden .latex-editor-stage {
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -5758,7 +5897,7 @@ select:focus-visible {
   background: #171d32ee;
   box-shadow: 0 5px 18px #0008;
   cursor: pointer;
-  font-size: 8px;
+  font-size: 11px;
   white-space: nowrap;
   backdrop-filter: blur(8px);
 }
@@ -5792,7 +5931,7 @@ select:focus-visible {
   border-left: 1px solid #5d5260;
   background: #221c19;
   cursor: pointer;
-  font-size: 8px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -5837,7 +5976,7 @@ select:focus-visible {
   align-items: center;
   gap: 5px;
   color: #b8c2ff;
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 650;
   white-space: nowrap;
 }
@@ -5846,7 +5985,7 @@ select:focus-visible {
   overflow: hidden;
   color: #68748a;
   font-family: "SFMono-Regular", "Cascadia Code", monospace;
-  font-size: 7px;
+  font-size: 10px;
   text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5994,6 +6133,7 @@ select:focus-visible {
 }
 
 .latex-comment-margin {
+  height: 100%;
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -6015,25 +6155,28 @@ select:focus-visible {
 
 .latex-comment-margin-label {
   position: absolute;
-  top: 5px;
-  right: 7px;
-  z-index: 0;
   display: flex;
   align-items: center;
-  gap: 5px;
-  color: #6f5b3c;
-  font-family: "SFMono-Regular", "Cascadia Code", monospace;
-  font-size: 6px;
-  letter-spacing: 0.1em;
+  top: 4px;
+  right: 10px;
+  gap: 8px;
+  z-index: 1;
+  color: #c6b189;
+  font-size: 10px;
+  background: #10131b;
 }
 
-.latex-comment-margin-label strong {
-  color: #aa8147;
-  font-size: 7px;
-  font-variant-numeric: tabular-nums;
+.latex-comment-margin-label button {
+  border: 0;
+  border-radius: 5px;
+  padding: 4px 9px;
+  color: #efc778;
+  background: #332b20;
+  font-size: 11px;
 }
 
 .latex-comment-card {
+  border-radius: 6px;
   position: absolute;
   right: 8px;
   z-index: 2;
@@ -6097,7 +6240,7 @@ select:focus-visible {
   display: -webkit-box;
   overflow: hidden;
   color: #d6d0c5;
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 620;
   line-height: 1.35;
   -webkit-box-orient: vertical;
@@ -6106,9 +6249,9 @@ select:focus-visible {
 
 .latex-comment-card-main small {
   overflow: hidden;
-  color: #796b58;
+  color: #b8a78c;
   font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  font-size: 7px;
+  font-size: 11px;
   font-style: italic;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6190,88 +6333,6 @@ select:focus-visible {
   line-height: 1.35;
 }
 
-.latex-inline-chat-viewer {
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  bottom: 9px;
-  z-index: 70;
-  display: flex;
-  width: min(410px, calc(100% - 18px));
-  min-height: 0;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid #3e496e;
-  border-radius: 7px;
-  background: #0c0f15f5;
-  box-shadow: 0 18px 52px #000c, -1px 0 0 #1d2331;
-  backdrop-filter: blur(12px);
-}
-
-.latex-inline-chat-viewer > header {
-  display: flex;
-  min-height: 47px;
-  flex: 0 0 47px;
-  align-items: center;
-  gap: 9px;
-  padding: 0 8px 0 11px;
-  border-bottom: 1px solid #272e3d;
-  background: #141925;
-}
-
-.latex-inline-chat-viewer > header > div {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.latex-inline-chat-viewer > header .eyebrow {
-  color: #6675ad;
-  font-size: 6px;
-  letter-spacing: 0.13em;
-}
-
-.latex-inline-chat-viewer > header strong {
-  color: #d3d8e5;
-  font-size: 9px;
-}
-
-.latex-inline-chat-viewer > header > small {
-  display: flex;
-  min-width: 0;
-  max-width: 190px;
-  align-items: center;
-  gap: 5px;
-  overflow: hidden;
-  color: #737e91;
-  font-family: "SFMono-Regular", "Cascadia Code", monospace;
-  font-size: 7px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.latex-inline-chat-viewer > header > button {
-  display: grid;
-  width: 25px;
-  height: 25px;
-  flex: 0 0 auto;
-  place-items: center;
-  padding: 0;
-  color: #77808e;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  cursor: pointer;
-}
-
-.latex-inline-chat-viewer > header > button:hover,
-.latex-inline-chat-viewer > header > button:focus-visible {
-  color: #e0e4ed;
-  background: #282e3c;
-}
-
 .latex-inline-history-error {
   margin: 8px 9px 0;
   padding: 7px 8px;
@@ -6283,124 +6344,154 @@ select:focus-visible {
   line-height: 1.4;
 }
 
-.latex-inline-history-list {
+.latex-review {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  color: #dce2ee;
+}
+
+.latex-review > header strong {
+  margin-right: auto;
+  font-size: 12px;
+}
+
+.latex-review > header small {
+  margin-left: 5px;
+  color: #939fb4;
+}
+
+.latex-review-filter {
+  padding: 8px 10px 0;
+}
+
+.latex-review-list {
   min-height: 0;
-  flex: 1;
-  padding: 8px;
-  overflow-y: auto;
-  background: #090b10;
+  overflow: auto;
+  padding: 10px;
+  scroll-padding: 10px;
 }
 
-.latex-inline-history-pill {
-  position: relative;
-  margin-bottom: 7px;
+.latex-review-empty {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #939fb4;
+  margin: 12px;
+}
+
+.latex-review-entry, .latex-review-tag {
+  --review-color: #85d5bf;
+  --review-bg: #1d3935;
+}
+
+.latex-review-entry.comment, .latex-review-tag.comment {
+  --review-color: #efc778;
+  --review-bg: #3b3122;
+}
+
+.latex-review-entry {
+  border: 1px solid #293040;
+  border-radius: 9px;
+  margin-bottom: 8px;
   overflow: hidden;
-  border: 1px solid #2b3241;
-  border-left: 3px solid #6879c5;
-  border-radius: 6px;
-  background: #11151d;
+  background: #151922;
 }
 
-.latex-inline-history-pill.failed {
-  border-left-color: #b75e6b;
+.latex-review-entry[aria-current=true] {
+  border-color: var(--review-color);
 }
 
-.latex-inline-history-pill.rolled-back {
-  border-left-color: #7e8795;
-  opacity: 0.78;
-}
-
-.latex-inline-history-pill.running {
-  border-left-color: #c5a05d;
-}
+.latex-review-entry.failed { --review-color: #ff9c98; }
+.latex-review-entry.rolled-back { --review-color: #a2b1c8; --review-bg: #293040; }
 
 .latex-inline-history-summary {
   display: grid;
   width: 100%;
-  min-height: 48px;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 8px 6px 6px;
-  color: inherit;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  grid-template-columns: 25px minmax(0, 1fr) auto 13px;
   text-align: left;
+  gap: 8px;
+  padding: 12px;
+  border: 0;
+  color: #dce2ee;
+  background: transparent;
 }
 
-.latex-inline-history-summary:hover,
-.latex-inline-history-summary:focus-visible {
-  outline: none;
-  background: #181e2a;
-}
-
-.latex-inline-history-index {
-  color: #7f8cc7;
-  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-.latex-inline-history-summary > span:nth-child(2) {
+.latex-inline-history-summary > span {
   display: flex;
+  gap: 7px;
+  align-items: center;
   min-width: 0;
-  flex-direction: column;
-  gap: 3px;
+  font-size: 11px;
+  color: var(--review-color);
+  white-space: nowrap;
+}
+
+.latex-inline-history-summary b,
+.latex-review-tag button {
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  background: var(--review-bg);
+  color: var(--review-color);
+  font: 600 11px system-ui;
 }
 
 .latex-inline-history-summary strong {
-  overflow: hidden;
-  color: #cbd1dc;
-  font-size: 8px;
-  font-weight: 620;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font: 15px/1.4 "Iowan Old Style", Georgia, serif;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .latex-inline-history-summary small {
+  font-size: 10px;
+  line-height: 1.5;
+  color: #9ba9bf;
+  white-space: nowrap;
   overflow: hidden;
-  color: #626d7c;
-  font-family: "SFMono-Regular", "Cascadia Code", monospace;
-  font-size: 6px;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.latex-inline-history-summary em {
-  padding: 3px 5px;
-  color: #8fcbb8;
-  border-radius: 8px;
-  background: #16271f;
-  font-size: 6px;
-  font-style: normal;
-  white-space: nowrap;
-}
-
-.latex-inline-history-pill.failed .latex-inline-history-summary em {
-  color: #e0a0a9;
-  background: #2a171d;
-}
-
-.latex-inline-history-pill.rolled-back .latex-inline-history-summary em {
-  color: #9aa2af;
-  background: #20242b;
-}
-
-.latex-inline-history-summary > svg {
-  color: #67717f;
-  transition: transform 120ms ease;
-}
-
-.latex-inline-history-pill.expanded .latex-inline-history-summary > svg {
-  transform: rotate(180deg);
-}
+.latex-inline-history-summary > span small { margin-left: auto; }
+.latex-inline-history-summary svg { flex: none; }
+.latex-inline-history-summary[aria-expanded=true] svg { transform: rotate(180deg); }
+.latex-review-locate, .latex-review-delete { margin: 0 0 6px 5px; }
 
 .latex-inline-history-detail {
-  padding: 0 8px 8px 38px;
-  border-top: 1px solid #242b37;
+  padding: 10px;
+  border-top: 1px solid #293040;
+}
+
+.latex-review-tag {
+  user-select: none;
+  margin-right: 5px;
+}
+
+.latex-review-tag button {
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.latex-review-tag button:is(:hover, [aria-pressed=true]) {
+  background: var(--review-color);
+  color: #12161f;
+}
+
+.latex-review-tag del {
+  color: #e59b9b;
+  background: #59333466;
+}
+
+.latex-review-added {
+  background: #235a4866;
+  color: #9eeee0;
+}
+
+.latex-manuscript .cm-editor .latex-review-current {
+  box-shadow: inset 2px 0 #a6b7ff;
+  background: #1a2232;
 }
 
 .latex-inline-revision-pair {
@@ -6411,6 +6502,7 @@ select:focus-visible {
 
 .latex-inline-revision-pair section,
 .latex-inline-model-note {
+  overflow-wrap: anywhere;
   min-width: 0;
   padding: 6px 7px;
   border: 1px solid #282f3b;
@@ -6424,7 +6516,7 @@ select:focus-visible {
   margin-bottom: 3px;
   color: #6e7890;
   font-family: "SFMono-Regular", "Cascadia Code", monospace;
-  font-size: 6px;
+  font-size: 9px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -6433,7 +6525,7 @@ select:focus-visible {
   margin: 0;
   color: #c5c8ce;
   font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  font-size: 10px;
+  font-size: 14px;
   line-height: 1.45;
   white-space: pre-wrap;
 }
@@ -6449,7 +6541,7 @@ select:focus-visible {
   margin: 0;
   overflow: auto;
   color: #aeb8dc;
-  font-size: 8px;
+  font-size: 11px;
   line-height: 1.5;
   white-space: pre-wrap;
 }
@@ -6457,11 +6549,12 @@ select:focus-visible {
 .latex-inline-item-error {
   margin: 6px 0 0;
   color: #db8a96;
-  font-size: 7px;
+  font-size: 11px;
   line-height: 1.4;
 }
 
 .latex-inline-history-detail > footer {
+  flex-wrap: wrap;
   display: flex;
   justify-content: flex-end;
   gap: 6px;
@@ -6479,7 +6572,7 @@ select:focus-visible {
   border-radius: 4px;
   background: #192139;
   cursor: pointer;
-  font-size: 7px;
+  font-size: 11px;
 }
 
 .latex-inline-history-detail > footer button.delete {
@@ -6498,32 +6591,6 @@ select:focus-visible {
 .latex-inline-history-detail > footer button:disabled {
   cursor: default;
   opacity: 0.45;
-}
-
-.latex-inline-chat-empty {
-  display: flex;
-  min-height: 0;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  flex-direction: column;
-  color: #7886c5;
-  text-align: center;
-}
-
-.latex-inline-chat-empty strong {
-  margin-top: 9px;
-  color: #bdc4d3;
-  font-size: 10px;
-}
-
-.latex-inline-chat-empty p {
-  max-width: 265px;
-  margin: 6px 0 0;
-  color: #687181;
-  font-size: 8px;
-  line-height: 1.5;
 }
 
 .latex-editor-error {
@@ -6611,39 +6678,6 @@ select:focus-visible {
   min-height: 0;
   flex-direction: column;
   background: #0d1016;
-}
-
-.latex-agent-heading {
-  height: 44px;
-  flex: 0 0 44px;
-  justify-content: space-between;
-  padding-right: 9px;
-}
-
-.latex-agent-title {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 7px;
-}
-
-.latex-agent-heading strong {
-  color: #d8dce5;
-  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.latex-agent-title small {
-  display: grid;
-  min-width: 16px;
-  height: 16px;
-  place-items: center;
-  padding: 0 4px;
-  color: #6f7886;
-  border-radius: 8px;
-  background: #191e27;
-  font: 7px/1 "SFMono-Regular", "Cascadia Code", monospace;
 }
 
 .latex-agent-heading-button {
@@ -6735,12 +6769,12 @@ select:focus-visible {
 
 .latex-chat-identity-copy strong {
   color: #c4c9d2;
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .latex-chat-identity-copy small {
-  color: #565f6c;
+  color: #939fb4;
   font-size: 7px;
 }
 
@@ -6763,11 +6797,11 @@ select:focus-visible {
   height: 23px;
   align-items: center;
   padding: 0 7px;
-  color: #626b78;
+  color: #a0adc2;
   border: 0;
   border-radius: 4px;
   background: transparent;
-  font-size: 7px;
+  font-size: 10px;
 }
 
 .latex-mode-toggle button.active {
@@ -6792,51 +6826,56 @@ select:focus-visible {
 }
 
 .latex-composer {
-  flex: 0 0 auto;
-  padding: 7px;
-  border-top: 1px solid #252a34;
-  background: #0f1218;
+  flex: none;
+  margin: 10px;
+  padding: 10px;
+  border: 1px solid #333d52;
+  border-radius: 10px;
+  background: #191f2d;
+}
+
+.latex-composer:focus-within {
+  border-color: #6676af;
 }
 
 .latex-composer textarea {
   width: 100%;
   min-height: 62px;
   resize: none;
-  padding: 8px 9px;
-  color: #d5d9e1;
-  border: 1px solid #303744;
-  border-radius: 7px;
-  outline: 0;
-  background: #090b10;
-  font: 9px/1.5 Inter, ui-sans-serif, sans-serif;
-}
-
-.latex-composer textarea:focus {
-  border-color: #5263a5;
-  box-shadow: 0 0 0 2px #5263a522;
+  padding: 3px;
+  color: #dce2ee;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: 13px/1.55 system-ui, sans-serif;
 }
 
 .latex-composer textarea::placeholder {
-  color: #4e5662;
+  color: #91a2bc;
 }
 
 .latex-composer > div {
   display: flex;
   height: 31px;
-  align-items: flex-end;
+  align-items: center;
   gap: 7px;
 }
 
 .latex-composer > div > span {
-  flex: 1;
-  color: #4d5561;
-  font-size: 7px;
+  margin-left: auto;
+  color: #91a2bc;
+  font-size: 10px;
+}
+
+@container inspector (max-width: 315px) {
+  .latex-composer > div > span { display: none; }
+  .latex-composer .primary-button { margin-left: auto; }
 }
 
 .latex-composer .primary-button {
   height: 26px;
   padding: 0 8px;
-  font-size: 8px;
+  font-size: 11px;
 }
 
 .latex-stop-button {
@@ -6921,13 +6960,13 @@ select:focus-visible {
   max-width: 250px;
   margin: 7px 0 14px;
   color: #68717e;
-  font-size: 9px;
+  font-size: 12px;
   line-height: 1.55;
 }
 
 .latex-agent-empty .primary-button {
   height: 29px;
-  font-size: 8px;
+  font-size: 11px;
 }
 
 /* LaTeX chat launcher */
@@ -7321,22 +7360,6 @@ select:focus-visible {
 }
 
 @media (max-width: 1190px) {
-  .latex-manuscript {
-    grid-template-columns: 176px minmax(0, 1fr);
-  }
-
-  .latex-manuscript.map-hidden {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .latex-manuscript.map-hidden > .latex-outline {
-    display: none;
-  }
-
-  .latex-editor-stage {
-    grid-template-columns: minmax(0, 1fr) 220px;
-  }
-
   .actions-panel,
   .notes-layout {
     grid-template-columns: 210px minmax(0, 1fr);

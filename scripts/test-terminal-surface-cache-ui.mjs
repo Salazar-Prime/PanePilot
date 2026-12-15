@@ -122,11 +122,20 @@ if (!process.versions.electron) {
       assert.equal(await evaluate('window.dataListeners.size'), 1)
       await evaluate(`window.chatNode=document.querySelector('.latex-agent-terminal .xterm');const field=document.querySelector('.latex-composer textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'Keep this unsent draft');field.dispatchEvent(new Event('input',{bubbles:true}));window.probeChat()`)
       await waitFor(`window.writes.some(entry=>entry.id==='writing-chat') && window.resizes.some(entry=>entry.id==='writing-chat')`)
+      for (const tool of ['Comments', 'Edits']) {
+        await evaluate(`document.querySelector('.latex-inspector [aria-label="${tool}"]').click()`)
+        await waitFor(`document.querySelector('.latex-agent-pane')?.getAttribute('aria-hidden')==='true'`)
+        await probeHiddenChat(tool + ' inspector')
+      }
+      await evaluate(`document.querySelector('.latex-inspector [title="Writing chat"]').click()`)
+      await waitFor(`document.querySelector('.latex-agent-pane')?.getAttribute('aria-hidden')==='false'`)
       await evaluate(`document.querySelector('[aria-label="Writing chat options"]').click()`)
       await click('Hide writing chat')
       await waitFor(`document.querySelector('.latex-agent-pane')?.getAttribute('aria-hidden')==='true'`)
       await probeHiddenChat('Collapsed margin')
+      await click('PDF Preview')
       await click('Chat')
+      await click('Manuscript')
       await waitFor(`document.querySelector('.latex-agent-pane')?.getAttribute('aria-hidden')==='false'`)
       for (const tab of ['Files', 'Actions', 'Notes']) {
         await click(tab)

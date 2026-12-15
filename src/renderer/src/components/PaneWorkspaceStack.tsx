@@ -35,6 +35,7 @@ interface PaneWorkspaceStackProps
 export function PaneWorkspaceStack({
   activeProject,
   workspaceFocused,
+  onReadingLayout,
   projects,
   connections,
   selectedSessionId,
@@ -138,6 +139,7 @@ export function PaneWorkspaceStack({
       {NonTerminalWorkspace && (
         <div className="pane-workspace-entry active">
           <NonTerminalWorkspace
+            onReadingLayout={onReadingLayout}
             project={activeProject}
             connection={connections.find(
               (connection) => connection.id === activeProject.connectionId

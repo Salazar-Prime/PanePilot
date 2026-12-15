@@ -1,3 +1,8 @@
+import { createPortal } from 'react-dom'
+import { LatexModes, LatexTools, type LatexDesk } from './LatexDesk'
+import { LatexReview } from './LatexReview'
+import { appliedRange, numberedOutline, reviewItems, type ReviewItem } from '../lib/latexReview'
+import type { ReviewMark } from '../lib/latexEditorAdapter'
 import { monaco, recordEditorSave } from '../lib/monaco'
 import { LatexSourceCache, type LatexSourceSnapshot } from '../lib/latexSourceCache'
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -6,19 +11,16 @@ import { cachedUpdateRestartGuard, useUpdateRestartGuard } from '../lib/updateRe
 import {
   BookOpenText,
   Check,
-  ChevronDown,
   ChevronRight,
   CircleDotDashed,
   Crosshair,
   FileText,
   FolderSearch,
-  History,
   MessageSquarePlus,
   MessageSquareText,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
-  RotateCcw,
   Save,
   Send,
   Sparkles,
@@ -111,6 +113,7 @@ function mergeInlineEditIntoCachedDraft(
 }
 
 interface Props {
+  desk: LatexDesk
   visible?: boolean
   project: Project
   workspace: LatexWorkspace
@@ -208,11 +211,6 @@ function locateCommentRange(
   return { range: fixed, stale: true }
 }
 
-function inlineEditStatusLabel(status: LatexInlineEditHistory['status']): string {
-  if (status === 'rolled-back') return 'Rolled back'
-  return status.charAt(0).toUpperCase() + status.slice(1)
-}
-
 function latexOutlineSignature(source: string): string {
   return (
     source.match(
@@ -223,6 +221,7 @@ function latexOutlineSignature(source: string): string {
 
 export function LatexManuscript({
   visible = true,
+  desk,
   project,
   workspace,
   inlineEdits,
@@ -277,11 +276,16 @@ export function LatexManuscript({
   const [manuscriptLayout, setManuscriptLayout] = useState(() =>
     loadLatexManuscriptLayout(project.id)
   )
-  const [showInlineHistory, setShowInlineHistory] = useState(false)
+  const [activeReview, setActiveReview] = useState<string | null>(null)
+  const [pendingReview, setPendingReview] = useState<string | null>(null)
+  const [reviewError, setReviewError] = useState('')
+  const [floatingMap, setFloatingMap] = useState(false)
+  const [cursor, setCursor] = useState({ lineNumber: 1, column: 1 })
+  const [syncLine, setSyncLine] = useState<number | null>(null)
+  const showEdits = () => desk.show('edits')
   useEffect(() => {
-    if (inlineHistoryRequest != null) setShowInlineHistory(true)
+    if (inlineHistoryRequest != null) showEdits()
   }, [inlineHistoryRequest])
-  const [expandedInlineEditId, setExpandedInlineEditId] = useState<string | null>(null)
   const [busyInlineEditId, setBusyInlineEditId] = useState<string | null>(null)
   const [inlineHistoryError, setInlineHistoryError] = useState('')
   const [error, setError] = useState('')
@@ -311,6 +315,9 @@ export function LatexManuscript({
   const inlinePromptRef = useRef<HTMLTextAreaElement | null>(null)
   const commentPromptRef = useRef<HTMLTextAreaElement | null>(null)
   const commentsRef = useRef<LatexComment[]>([])
+  const commentsVisible = visible && desk.tool === 'comments'
+  const commentsVisibleRef = useRef(commentsVisible)
+  commentsVisibleRef.current = commentsVisible
   const commentFrameRef = useRef(0)
   const failedAutoSaveRef = useRef('')
   const inlineEditReloadGuardRef = useRef(false)
@@ -389,16 +396,28 @@ export function LatexManuscript({
         stale: located.stale
       }
     }
+    // When several notes share one source line, stack their cards in the
+    // margin rather than overlaying their text and delete controls.
+    let bottom = -Infinity
+    const positions = Object.values(next).filter(anchor => anchor.top != null && anchor.top > -70)
+    for (const anchor of positions.sort((a, b) => a.top! - b.top!)) {
+      anchor.top = Math.max(bottom, anchor.top!)
+      bottom = anchor.top + 74
+    }
     setCommentAnchors(next)
   }
 
   function scheduleCommentAnchors(): void {
-    if (commentFrameRef.current) return
+    if (!commentsVisibleRef.current || !commentsRef.current.length || commentFrameRef.current) return
     commentFrameRef.current = window.requestAnimationFrame(() => {
       commentFrameRef.current = 0
       updateCommentAnchors()
     })
   }
+
+  useEffect(() => {
+    if (commentsVisible) scheduleCommentAnchors()
+  }, [commentsVisible])
 
   function applyCommentDecorations(): void {
     const editor = editorRef.current
@@ -493,7 +512,7 @@ export function LatexManuscript({
       }
       return
     }
-    void load(desiredPath, selectedSection)
+    void load(desiredPath, reviewPath ? null : selectedSection)
   }, [project.id, desiredPath])
 
   useLayoutEffect(() => {
@@ -589,8 +608,6 @@ export function LatexManuscript({
     setCommentComposer(null)
     setCommentError('')
     setManuscriptLayout(loadLatexManuscriptLayout(project.id))
-    setShowInlineHistory(false)
-    setExpandedInlineEditId(null)
     setInlineHistoryError('')
     setSaveError('')
     failedAutoSaveRef.current = ''
@@ -686,15 +703,6 @@ export function LatexManuscript({
     applyCommentDecorations()
   }, [commentsForPath, draft, path])
 
-  useEffect(() => {
-    if (!showInlineHistory) return
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape') setShowInlineHistory(false)
-    }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [showInlineHistory])
-
   async function save(
     content = draft,
     refreshWorkspace = true,
@@ -762,17 +770,23 @@ export function LatexManuscript({
   async function showSourceInPdf() {
     if (!onShowInPdf || inlineBusy || busyInlineEditId != null || !(await canNavigate())) return
     const position = editorRef.current?.getSelection()?.getPosition()
+    if (position && desk.mode === 'proof') setSyncLine(position.lineNumber)
     if (position) onShowInPdf({ path: activeFinderPathRef.current, line: position.lineNumber, column: position.column })
   }
   sourceNavigationRef.current = showSourceInPdf
 
   async function selectSection(section: LatexSection | null) {
     if (!(await canNavigate())) return
+    setPendingReview(null)
+    setFloatingMap(false)
     setReviewPath(null)
     onSelectSection(section?.id ?? null)
     const nextPath = section?.sourceFile ?? workspace.details.mainFile
     if (nextPath === path) {
-      if (section) editorRef.current?.revealLineInCenter(section.startLine)
+      const line = section?.startLine ?? 1
+      editorRef.current?.setPosition({ lineNumber: line, column: 1 })
+      editorRef.current?.revealLineInCenter(line)
+      editorRef.current?.focus()
     }
   }
 
@@ -878,7 +892,7 @@ export function LatexManuscript({
       })
       if (!visible) return null
       const layout = editor.getLayoutInfo()
-      const panelWidth = expanded ? 334 : 142
+      const panelWidth = expanded ? 334 : 168
       const panelHeight = expanded ? 184 : 30
       const below = visible.top + visible.height + 7
       const above = below + panelHeight > layout.height - 8
@@ -954,6 +968,8 @@ export function LatexManuscript({
       editor.addAction({ id: 'panepilot.latex.show-in-pdf', label: 'Show in PDF',
         run: () => sourceNavigationRef.current() }),
       editor.onDidChangeCursorSelection(() => {
+        const position = editor.getSelection()?.getPosition()
+        if (position) setCursor({ lineNumber: position.lineNumber, column: position.column })
         scheduleViewMemory()
         captureSelection()
       }),
@@ -1073,10 +1089,11 @@ export function LatexManuscript({
       }
       setSavingComment(true)
       if (dirty && !(await save())) return
-      await onCreateComment(request.selection, request.body)
+      const created = await onCreateComment(request.selection, request.body)
       setCommentComposer(null)
       setCommentError('')
-      updateManuscriptLayout({ commentsHidden: false })
+      if (desk.tool === 'review') setActiveReview('note:' + created.id)
+      else desk.show('comments')
     } catch (caught) {
       setCommentComposer((current) =>
         current
@@ -1096,6 +1113,11 @@ export function LatexManuscript({
     const model = editor?.getModel()
     if (!editor || !model) return
     const located = locateCommentRange(model, comment)
+    if (located.stale) {
+      setCommentError('Text moved. The original location could not be verified.')
+      return
+    }
+    setCommentError('')
     editor.setSelection(located.range)
     editor.revealRangeInCenterIfOutsideViewport(located.range)
     editor.focus()
@@ -1221,7 +1243,7 @@ export function LatexManuscript({
           setInlineHistoryError(
             'The inline edit finished, but you changed its selected text while it was running. PanePilot kept your local draft; the applied revision remains in the editorial trail.'
           )
-          setShowInlineHistory(true)
+          showEdits()
         }
         setSavedContent(preview.content)
         setDraft(trackedModel.getValue())
@@ -1234,7 +1256,7 @@ export function LatexManuscript({
       const message = caught instanceof Error ? caught.message : String(caught)
       if (dispatched) {
         setInlineHistoryError(message)
-        setShowInlineHistory(true)
+        showEdits()
       } else {
         setInlineEdit((current) =>
           current ? { ...current, error: message } : current
@@ -1288,9 +1310,6 @@ export function LatexManuscript({
     setInlineHistoryError('')
     try {
       await onDeleteInlineEdit(edit.id)
-      setExpandedInlineEditId((current) =>
-        current === edit.id ? null : current
-      )
     } catch (caught) {
       setInlineHistoryError(
         caught instanceof Error ? caught.message : String(caught)
@@ -1358,25 +1377,116 @@ export function LatexManuscript({
     })
   }
 
-  const sectionGroups = useMemo(
-    () =>
-      workspace.sections.map((section) => ({
-        ...section,
-        chats: chatCounts.get(section.id) ?? 0
-      })),
-    [workspace.sections, chatCounts]
-  )
+  const sectionGroups = useMemo(() => numberedOutline(workspace.sections).map(section => ({
+    ...section,
+    chats: chatCounts.get(section.id) ?? 0
+  })), [workspace.sections, chatCounts])
+  const currentSection = useMemo(() => {
+    for (let i = sectionGroups.length - 1; i >= 0; i--) {
+      const section = sectionGroups[i]
+      if (section.sourceFile === path && section.startLine <= cursor.lineNumber && section.endLine >= cursor.lineNumber) {
+        return section
+      }
+    }
+    return sectionGroups.find(section => section.sourceFile === path && section.id === selectedSectionId)
+  }, [sectionGroups, path, cursor.lineNumber, selectedSectionId])
+  const review = useMemo(() => reviewItems(comments, inlineEdits,
+    [workspace.details.mainFile, ...workspace.sections.map(section => section.sourceFile)]),
+    [comments, inlineEdits, workspace.sections, workspace.details.mainFile])
+  const editRows = useMemo(() => review.filter(item => item.kind === 'edit')
+    .sort((a, b) => b.edit.createdAt.localeCompare(a.edit.createdAt)), [review])
+
+  const reviewOpen = desk.tool === 'review'
+  const commentsOpen = desk.tool === 'comments'
+  const historyOpen = desk.tool === 'edits'
+  const dockedMap = desk.mode === 'desk' && !manuscriptLayout.mapHidden
+  useEffect(() => { setFloatingMap(false) }, [desk.mode, visible])
+  useEffect(() => {
+    if (visible && desk.mode === 'desk' && manuscriptLayout.commentsHidden === commentsOpen) {
+      updateManuscriptLayout({ commentsHidden: !commentsOpen })
+    }
+  }, [visible, desk.mode, commentsOpen, manuscriptLayout.commentsHidden])
+  useEffect(() => {
+    if (syncLine == null) return
+    const timer = window.setTimeout(() => setSyncLine(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [syncLine])
+  useEffect(() => {
+    if (syncLine == null || !editorRef.current || desk.mode !== 'proof') return
+    const mark = editorRef.current.createDecorationsCollection([{
+      range: new monaco.Range(syncLine, 1, syncLine, 1),
+      options: { isWholeLine: true, className: 'latex-proof-source' }
+    }])
+    return () => mark.clear()
+  }, [syncLine, editorReady, desk.mode])
+
+  async function selectReview(item: ReviewItem) {
+    if (item.path !== path) {
+      if (!(await canNavigate())) return
+      setReviewPath(item.path)
+    }
+    setReviewError('')
+    setActiveReview(item.key)
+    setPendingReview(item.key)
+  }
+
+  useEffect(() => {
+    const editor = editorRef.current
+    const model = editor?.getModel()
+    if (!editor || !model || loading || error) return
+    if (!reviewOpen && !pendingReview) {
+      editor.setReviewMarks([])
+      return
+    }
+    const marks: ReviewMark[] = []
+    const source = model.getValue()
+    for (const item of review) {
+      if (item.path !== path || (!reviewOpen && pendingReview !== item.key)) continue
+      let range: monaco.Range | null = null
+      if (item.kind === 'comment') {
+        const located = locateCommentRange(model, item.note)
+        if (!located.stale) range = located.range
+      } else {
+        const offsets = appliedRange(source, item.edit)
+        if (offsets) range = monaco.Range.fromPositions(model.getPositionAt(offsets.from), model.getPositionAt(offsets.to))
+      }
+      if (range && reviewOpen) {
+        marks.push({
+          from: range.getStartPosition(), to: range.getEndPosition(),
+          number: item.number, before: item.kind === 'edit' ? item.edit.originalText : undefined,
+          selected: item.key === activeReview, reveal: () => {
+            setActiveReview(item.key)
+            setPendingReview(item.key)
+          }
+        })
+      }
+      if (item.key !== pendingReview) continue
+      setPendingReview(null)
+      if (range) {
+        editor.setPosition(range.getStartPosition())
+        editor.revealRangeInCenterIfOutsideViewport(range)
+        setReviewError('')
+      } else {
+        setReviewError(item.kind === 'edit' && item.edit.status !== 'applied'
+          ? 'This edit has no active replacement.' : 'Text moved. The original location could not be verified.')
+      }
+    }
+    editor.setReviewMarks(marks)
+  }, [reviewOpen, activeReview, pendingReview, path, review, loading, draft, error, editorReady])
 
   return (
     <div
-      className={`latex-manuscript ${
-        manuscriptLayout.mapHidden ? 'map-hidden' : ''
-      } ${manuscriptLayout.commentsHidden ? 'comments-hidden' : 'comments-visible'}`}
+      className={`latex-manuscript ${dockedMap ? '' : 'map-hidden'} ${floatingMap ? 'map-floating' : ''}`}
+      data-layout={desk.mode}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return
+        if (floatingMap) setFloatingMap(false)
+        else if (historyOpen || reviewOpen) desk.hide()
+      }}
     >
       <aside className="latex-outline">
         <header>
-          <span className="eyebrow">DOCUMENT MAP</span>
-          <strong>Sections</strong>
+          <strong>Outline</strong>
           <button
             className="icon-button"
             onClick={() => void onWorkspaceRefresh()}
@@ -1386,7 +1496,7 @@ export function LatexManuscript({
           </button>
           <button
             className="icon-button"
-            onClick={() => updateManuscriptLayout({ mapHidden: true })}
+            onClick={() => floatingMap ? setFloatingMap(false) : updateManuscriptLayout({ mapHidden: true })}
             title="Hide document map"
             aria-label="Hide document map"
           >
@@ -1394,14 +1504,11 @@ export function LatexManuscript({
           </button>
         </header>
         <button
-          className={`latex-outline-main ${selectedSectionId == null && !reviewPath ? 'active' : ''}`}
+          className={`latex-outline-main ${!currentSection && !reviewPath ? 'active' : ''}`}
           onClick={() => selectSection(null)}
         >
           <BookOpenText size={14} />
-          <span>
-            <strong>Whole document</strong>
-            <small>{workspace.details.mainFile}</small>
-          </span>
+          <span title="Whole document"><strong>{workspace.details.mainFile}</strong></span>
           {(chatCounts.get('project') ?? 0) > 0 && (
             <em>{chatCounts.get('project')}</em>
           )}
@@ -1410,17 +1517,13 @@ export function LatexManuscript({
           {sectionGroups.map((section) => (
             <button
               key={section.id}
-              className={selectedSectionId === section.id && !reviewPath ? 'active' : ''}
-              style={{ paddingLeft: `${11 + Math.max(0, section.level - 2) * 13}px` }}
-              onClick={() => selectSection(section)}
+              className={currentSection?.id === section.id ? 'active' : ''}
+              title={`${section.title} · ${section.sourceFile}:${section.startLine}`}
+              style={{ paddingLeft: `${5 + Math.min(4, section.depth) * 9}px` }}
+              onClick={() => void selectSection(section)}
             >
-              <ChevronRight size={11} />
-              <span>
-                <strong>{section.title}</strong>
-                <small>
-                  {section.sourceFile}:{section.startLine}
-                </small>
-              </span>
+              <small>{section.number}</small>
+              <span><strong>{section.title}</strong></span>
               {section.chats > 0 && <em>{section.chats}</em>}
             </button>
           ))}
@@ -1447,84 +1550,28 @@ export function LatexManuscript({
 
       <section className="latex-source-pane">
         <header className="latex-source-toolbar">
-          <FileText size={14} />
-          <div>
-            <strong>{path}</strong>
-            <span>
-              {selectedSection && selectedSection.sourceFile === path
-                ? selectedSection.title
-                : path === workspace.details.mainFile
-                  ? 'Main document'
-                  : 'Change review'}
-            </span>
-          </div>
-          {dirty && <small className="latex-unsaved">Unsaved</small>}
-          {fileChanges && (
-            <small className="latex-file-change-count">
-              <Sparkles size={10} />
-              {fileChanges.additions + fileChanges.modifications + fileChanges.deletions} changes
-            </small>
-          )}
-          {onShowInPdf && <button className="secondary-button latex-show-in-pdf" aria-label="Show source position in PDF"
-            title="Show the current cursor position in the compiled PDF" disabled={loading || saving || inlineBusy || busyInlineEditId != null}
-            onClick={() => void showSourceInPdf()}><Crosshair size={12} /> Show in PDF</button>}
-          {manuscriptLayout.mapHidden && (
-            <button
-              className="secondary-button latex-layout-button"
-              onClick={() => updateManuscriptLayout({ mapHidden: false })}
-              title="Show document map"
-            >
-              <PanelLeftOpen size={12} />
-              Map
-            </button>
-          )}
-          <button
-            className={`secondary-button latex-layout-button latex-comments-toggle ${
-              manuscriptLayout.commentsHidden ? '' : 'active'
-            }`}
-            onClick={() =>
-              updateManuscriptLayout({
-                commentsHidden: !manuscriptLayout.commentsHidden
-              })
-            }
-            aria-expanded={!manuscriptLayout.commentsHidden}
-            title="Show comments beside their manuscript selections"
-          >
-            <MessageSquareText size={12} />
-            Comments{comments.length ? ` ${comments.length}` : ''}
-          </button>
-          <button
-            className={`secondary-button latex-inline-chat-button ${
-              inlineEdits.length ? 'available' : ''
-            }`}
+          <button className="latex-map-open" title="Show document map" aria-label="Show document map"
             onClick={() => {
-              setInlineEdit(null)
-              setInlineHistoryError('')
-              setShowInlineHistory((current) => !current)
-            }}
-            aria-expanded={showInlineHistory}
-            title="Show accumulated inline editorial changes"
-          >
-            {inlineBusy ? (
-              <CircleDotDashed className="spin" size={12} />
-            ) : (
-              <History size={12} />
-            )}
-            Edits{inlineEdits.length ? ` ${inlineEdits.length}` : ''}
+              if (desk.mode === 'desk' && !dockedMap && (editorRef.current?.getLayoutInfo().width ?? 0) > 655)
+                updateManuscriptLayout({ mapHidden: false })
+              else setFloatingMap(!floatingMap)
+            }}><PanelLeftOpen size={15} /></button>
+          <div className="latex-source-identity" title={path}>
+            <FileText size={14} /><strong>{path}</strong>
+            {currentSection && <><ChevronRight size={12} /><span>{currentSection.number} &nbsp;{currentSection.title}</span></>}
+          </div>
+          <button className="latex-save-chip" onClick={() => void save()} disabled={!dirty || saving || inlineBusy || !!diskConflict}
+            title={inlineBusy ? 'Applying inline revision' : 'Save source (⌘S)'}>
+            {saving || inlineBusy ? <CircleDotDashed className="spin" size={13} /> : dirty ? <Save size={13} /> : <Check size={13} />}
+            <span className={dirty ? 'latex-unsaved' : ''}>
+              {inlineBusy ? 'Editing…' : saving ? 'Saving…' : dirty ? 'Save' : 'Saved'}
+            </span>
           </button>
-          <button
-            className="primary-button"
-            onClick={() => void save()}
-            disabled={!dirty || saving || inlineBusy}
-            title={
-              inlineBusy
-                ? 'Saving is available as soon as the pending inline revision finishes'
-                : 'Save the current LaTeX source'
-            }
-          >
-            {saving ? <CircleDotDashed className="spin" size={13} /> : <Save size={13} />}
-            {saving ? 'Saving…' : 'Save'}
-          </button>
+          {onShowInPdf && <button className="latex-show-in-pdf" aria-label="Show source position in PDF"
+            title="Show the current cursor position in the compiled PDF" disabled={loading || saving || inlineBusy || busyInlineEditId != null}
+            onClick={() => void showSourceInPdf()}><Crosshair size={14} /><span>Show in PDF</span></button>}
+          {!desk.tool && <LatexTools tool={null} onShow={desk.show} edits={inlineEdits.length} comments={comments.length} />}
+          <LatexModes desk={desk} />
         </header>
 
         {diskConflict && <div className="latex-save-error latex-source-conflict" role="alert">
@@ -1778,188 +1825,86 @@ export function LatexManuscript({
                 </div>
               </div>
             )}
-            {showInlineHistory && (
-              <aside
-                className="latex-inline-chat-viewer"
-                aria-label="Inline editorial history"
-              >
-                <header>
-                  <div>
-                    <span className="eyebrow">EDITORIAL TRAIL</span>
-                    <strong>Inline edits</strong>
-                  </div>
-                  <small>
-                    {inlineBusy
-                      ? 'Applying change…'
-                      : `${inlineEdits.length} saved ${inlineEdits.length === 1 ? 'edit' : 'edits'}`}
-                  </small>
-                  <button
-                    type="button"
-                    onClick={() => setShowInlineHistory(false)}
-                    aria-label="Close editorial history"
-                  >
-                    <X size={14} />
-                  </button>
-                </header>
-                {inlineHistoryError && (
-                  <p className="latex-inline-history-error" role="alert">
-                    {inlineHistoryError}
-                  </p>
-                )}
-                {inlineEdits.length ? (
-                  <div className="latex-inline-history-list">
-                    {inlineEdits.map((edit, index) => {
-                      const expanded = expandedInlineEditId === edit.id
-                      const busy = busyInlineEditId === edit.id
-                      return (
-                        <article
-                          key={edit.id}
-                          className={`latex-inline-history-pill ${edit.status} ${
-                            expanded ? 'expanded' : ''
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            className="latex-inline-history-summary"
-                            onClick={() =>
-                              setExpandedInlineEditId((current) =>
-                                current === edit.id ? null : edit.id
-                              )
-                            }
-                            aria-expanded={expanded}
-                          >
-                            <span className="latex-inline-history-index">
-                              {String(inlineEdits.length - index).padStart(2, '0')}
-                            </span>
-                            <span>
-                              <strong>{edit.instruction}</strong>
-                              <small>
-                                {edit.path} · L{edit.startLine} ·{' '}
-                                {new Date(edit.createdAt).toLocaleString()}
-                              </small>
-                            </span>
-                            <em>{inlineEditStatusLabel(edit.status)}</em>
-                            <ChevronDown size={13} />
-                          </button>
-                          {expanded && (
-                            <div className="latex-inline-history-detail">
-                              <div className="latex-inline-revision-pair">
-                                <section>
-                                  <span>Before</span>
-                                  <p>{edit.originalText}</p>
-                                </section>
-                                <section>
-                                  <span>After</span>
-                                  <p>{edit.replacementText ?? 'No replacement was applied.'}</p>
-                                </section>
-                              </div>
-                              {edit.modelOutput && (
-                                <section className="latex-inline-model-note">
-                                  <span>Codex note</span>
-                                  <p>{edit.modelOutput}</p>
-                                </section>
-                              )}
-                              {edit.error && (
-                                <p className="latex-inline-item-error">{edit.error}</p>
-                              )}
-                              <footer>
-                                {edit.status === 'applied' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void rollbackInlineEdit(edit)}
-                                    disabled={busy}
-                                  >
-                                    <RotateCcw size={12} />
-                                    Restore original
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  className="delete"
-                                  onClick={() => void deleteInlineEdit(edit)}
-                                  disabled={busy || edit.status === 'running'}
-                                >
-                                  <Trash2 size={12} />
-                                  Delete history
-                                </button>
-                              </footer>
-                            </div>
-                          )}
-                        </article>
-                      )
-                    })}
-                  </div>
-                ) : (
-                  <div className="latex-inline-chat-empty">
-                    <Sparkles size={23} />
-                    <strong>No editorial changes yet</strong>
-                    <p>
-                      Select manuscript text and apply an edit. Its request,
-                      before text, replacement, and Codex note will collect here.
-                    </p>
-                  </div>
-                )}
-              </aside>
-            )}
             </div>
-            {!manuscriptLayout.commentsHidden && (
-              <aside className="latex-comment-margin" aria-label="Manuscript comments">
-                <div className="latex-comment-margin-label">
-                  <span>PROOF NOTES</span>
-                  <strong>{commentsForPath.length}</strong>
-                </div>
-                {commentError && (
-                  <p className="latex-comment-error" role="alert">{commentError}</p>
-                )}
-                {!commentsForPath.length && (
-                  <div className="latex-comment-empty">
-                    <MessageSquareText size={17} />
-                    <span>Select text, then choose Comment.</span>
-                  </div>
-                )}
-                {commentsForPath.map((comment, index) => {
-                  const anchor = commentAnchors[comment.id]
-                  if (!anchor || anchor.top == null) return null
-                  return (
-                    <article
-                      key={comment.id}
-                      className={`latex-comment-card ${anchor.stale ? 'stale' : ''}`}
-                      style={{ top: anchor.top }}
-                    >
-                      <button
-                        type="button"
-                        className="latex-comment-card-main"
-                        onClick={() => revealComment(comment)}
-                        title="Reveal commented text"
-                      >
-                        <span className="latex-comment-number">
-                          {String(index + 1).padStart(2, '0')}
-                        </span>
-                        <span>
-                          <strong>{comment.body}</strong>
-                          <small>
-                            L{comment.startLine} · “{comment.selectedText.replace(/\s+/g, ' ').trim()}”
-                          </small>
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="latex-comment-delete"
-                        onClick={() => void deleteComment(comment)}
-                        aria-label={`Delete comment ${index + 1}`}
-                        title="Delete comment"
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                      {anchor.stale && <em>Text moved</em>}
-                    </article>
-                  )
-                })}
-              </aside>
-            )}
           </div>
         )}
+        <footer className="latex-source-meta">
+          <span>Ln {cursor.lineNumber}, Col {cursor.column}</span>
+          <span>UTF-8</span>
+          <span>{workspace.details.compiler === 'lualatex' ? 'LuaLaTeX' : workspace.details.compiler === 'xelatex' ? 'XeLaTeX'
+            : workspace.details.compiler === 'pdflatex' ? 'pdfLaTeX' : 'Auto compiler'}</span>
+        </footer>
       </section>
+      {desk.mode === 'focus' && !floatingMap && !!sectionGroups.length && (
+        <nav aria-label="Jump to section" className="latex-focus-rail">
+          {sectionGroups.map(section => <button key={section.id} title={section.title} aria-label={section.title}
+            aria-current={currentSection?.id === section.id} onClick={() => void selectSection(section)}>
+            <span>{section.number} &nbsp; {section.title}</span>
+          </button>)}
+        </nav>
+      )}
+      {desk.target && (reviewOpen || historyOpen) && createPortal(
+        <LatexReview key={desk.tool} items={historyOpen ? editRows : review} editsOnly={historyOpen}
+          selected={activeReview} onSelect={item => void selectReview(item)} onClose={desk.hide}
+          busyId={busyInlineEditId} error={inlineHistoryError || commentError || reviewError}
+          onRollback={rollbackInlineEdit} onDeleteEdit={deleteInlineEdit} onDeleteComment={deleteComment} />,
+        desk.target
+      )}
+      {desk.target && commentsOpen && createPortal(
+        <aside className="latex-comment-margin" aria-label="Manuscript comments">
+          <div className="latex-comment-margin-label">
+            <span>In this file · {commentsForPath.length}</span>
+            <button onClick={() => desk.choose('review')}>Review all {comments.length}</button>
+          </div>
+          {commentError && (
+            <p className="latex-comment-error" role="alert">{commentError}</p>
+          )}
+          {!commentsForPath.length && (
+            <div className="latex-comment-empty">
+              <MessageSquareText size={17} />
+              <span>Select text, then choose Comment.</span>
+            </div>
+          )}
+          {commentsForPath.map((comment, index) => {
+            const anchor = commentAnchors[comment.id]
+            if (!anchor || anchor.top == null) return null
+            return (
+              <article
+                key={comment.id}
+                className={`latex-comment-card ${anchor.stale ? 'stale' : ''}`}
+                style={{ top: anchor.top }}
+              >
+                <button
+                  type="button"
+                  className="latex-comment-card-main"
+                  onClick={() => revealComment(comment)}
+                  title="Reveal commented text"
+                >
+                  <span className="latex-comment-number">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                  <span>
+                    <strong>{comment.body}</strong>
+                    <small>
+                      L{comment.startLine} · “{comment.selectedText.replace(/\s+/g, ' ').trim()}”
+                    </small>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="latex-comment-delete"
+                  onClick={() => void deleteComment(comment)}
+                  aria-label={`Delete comment ${index + 1}`}
+                  title="Delete comment"
+                >
+                  <Trash2 size={11} />
+                </button>
+                {anchor.stale && <em>Text moved</em>}
+              </article>
+            )
+          })}
+        </aside>, desk.target
+      )}
     </div>
   )
 }

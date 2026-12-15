@@ -19,6 +19,7 @@ export interface ProjectWorkspaceProps {
   connection: Connection | undefined
   workspaceActive?: boolean
   workspaceFocused?: boolean
+  onReadingLayout?(active: boolean): void
   terminalSurfaceCache?: TerminalSurfaceCacheController
   selectedSessionId: string | null
   launchTerminalRequest: number | null

@@ -53,6 +53,7 @@ interface PdfPreviewProps {
   path: string
   kind: 'file' | 'latex'
   local: boolean
+  proof?: boolean
   sourceRequest?: LatexSourceRequest | null
   onSourceRequestHandled?(id: number): void
   visible?: boolean
@@ -237,6 +238,7 @@ export function PdfPreview({
   sourceRequest,
   onSourceRequestHandled,
   visible = true,
+  proof = false,
   fileApi
 }: PdfPreviewProps) {
   const isFile = kind === 'file'
@@ -262,6 +264,9 @@ export function PdfPreview({
     savedViewRef.current?.pageNumber ?? 1
   )
   const [zoom, setZoom] = useState(savedViewRef.current?.zoom ?? 1)
+  const [proofScale, setProofScale] = useState(1)
+  const proofScaleRef = useRef(proofScale)
+  proofScaleRef.current = proofScale
   const [loading, setLoading] = useState(true)
   const [compiling, setCompiling] = useState(false)
   const [autoCompile, setAutoCompile] = useState(() =>
@@ -293,7 +298,7 @@ export function PdfPreview({
     const page = cachedPage?.isConnected ? cachedPage : root.querySelector<HTMLElement>(`[data-pdf-page="${pageNumberRef.current}"]`)
     return {
       pageNumber: pageNumberRef.current, scrollTop: root.scrollTop, zoom: zoomRef.current,
-      pageOffset: page ? root.getBoundingClientRect().top - page.getBoundingClientRect().top : undefined
+      pageOffset: page ? (root.getBoundingClientRect().top - page.getBoundingClientRect().top) / proofScaleRef.current : undefined
     }
   }, [])
 
@@ -311,12 +316,42 @@ export function PdfPreview({
     const element = cachedPage?.isConnected ? cachedPage : root.querySelector<HTMLElement>(`[data-pdf-page="${page}"]`)
     if (!element) return
     if (anchor.pageOffset == null) root.scrollTop = anchor.scrollTop
-    else root.scrollTop += element.getBoundingClientRect().top - root.getBoundingClientRect().top + anchor.pageOffset * zoomRef.current / anchor.zoom
+    else root.scrollTop += element.getBoundingClientRect().top - root.getBoundingClientRect().top + anchor.pageOffset * zoomRef.current * proofScaleRef.current / anchor.zoom
     pageNumberRef.current = page
     setPageNumber(page)
     latestViewRef.current = currentView()
     pendingAnchorRef.current = null
   }, [currentView])
+
+  // Proof Split fits the typeset page inside the half-width reader. Keep
+  // page offsets in full-reader units so a layout switch never changes zoom.
+  useLayoutEffect(() => {
+    if (!visible || !scrollRoot || !pdf || isFile) return
+    function applyScale(scale: number) {
+      if (Math.abs(scale - proofScaleRef.current) < 0.001) return
+      beforeLayoutChange()
+      setProofScale(scale)
+    }
+    if (!proof) { applyScale(1); return }
+    const root = scrollRoot
+    let canceled = false
+    let observer: ResizeObserver | undefined
+    let timer: number | undefined
+    void pdf.getPage(1).then(page => {
+      if (canceled) return
+      const width = page.getViewport({ scale: 1 }).width
+      const fit = () => {
+        if (root.clientWidth) applyScale(Math.max(0.2, Math.min(1, (root.clientWidth - 42) / width)))
+      }
+      fit()
+      observer = new ResizeObserver(() => {
+        clearTimeout(timer)
+        timer = window.setTimeout(fit, 100)
+      })
+      observer.observe(root)
+    }).catch(() => { /* The page renderer owns PDF errors. */ })
+    return () => { canceled = true; observer?.disconnect(); clearTimeout(timer) }
+  }, [beforeLayoutChange, isFile, pdf, proof, scrollRoot, visible])
 
   const releaseSnapshot = useCallback((id: string) => {
     void snapshotApi.releasePdfSnapshot(id).catch(() => {
@@ -486,7 +521,7 @@ export function PdfPreview({
       pendingAnchorRef.current = savedViewRef.current ?? latestViewRef.current
     }
     afterLayoutChange()
-  }, [afterLayoutChange, pdf, scrollRoot, zoom])
+  }, [afterLayoutChange, pdf, scrollRoot, zoom, proofScale, visible])
 
   useEffect(() => {
     if (!scrollRoot || !pdf) return
@@ -498,6 +533,7 @@ export function PdfPreview({
       if (frame) return
       frame = window.requestAnimationFrame(() => {
         frame = 0
+        if (!scrollRoot.clientHeight) return
         const rootBounds = scrollRoot.getBoundingClientRect()
         const anchor = rootBounds.top + Math.min(140, rootBounds.height / 3)
         let low = 0
@@ -629,7 +665,7 @@ export function PdfPreview({
     const page = root?.querySelector<HTMLElement>(`[data-pdf-page="${pageNumber}"]`)
     if (!root?.clientHeight || !page) return
     pendingAnchorRef.current = null
-    root.scrollTop += page.getBoundingClientRect().top - root.getBoundingClientRect().top + y * zoomRef.current - root.clientHeight * 0.35
+    root.scrollTop += page.getBoundingClientRect().top - root.getBoundingClientRect().top + y * zoomRef.current * proofScaleRef.current - root.clientHeight * 0.35
     pageNumberRef.current = pageNumber
     setPageNumber(pageNumber)
     latestViewRef.current = currentView()
@@ -861,7 +897,7 @@ export function PdfPreview({
               pdf={pdf}
               pageNumber={index + 1}
               scrollRoot={scrollRoot}
-              zoom={zoom}
+              zoom={zoom * proofScale}
               sourceMarker={sourceMarker?.page === index + 1 ? sourceMarker : null}
               onSourceMarkerReady={sourceMarkerReady}
             />

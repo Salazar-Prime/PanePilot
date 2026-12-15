@@ -320,7 +320,8 @@ export function App() {
   const [paneBProjectId, setPaneBProjectId] = useState<string | null>(null)
   const [paneBSessionId, setPaneBSessionId] = useState<string | null>(null)
   const [openSessionIds, openSession, closeSession] = useOpenSessions()
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  const [sidebarPreferred, setSidebarOpen] = useState(true)
+  const [readingLayout, setReadingLayout] = useState(false)
   const [sidebarWidth, setSidebarWidth] = useState(() =>
     loadSidebarWidth(
       window.localStorage,
@@ -390,6 +391,11 @@ export function App() {
   }>({ projectId: null, sessionId: null, enabled: false })
   const [workspaceSwitcher, setWorkspaceSwitcher] =
     useState<WorkspaceSwitcherState | null>(null)
+  const sidebarOpen = sidebarPreferred && (!readingLayout || !!workspaceSwitcher)
+  const showSidebar = () => {
+    setReadingLayout(false)
+    setSidebarOpen(true)
+  }
   const workspaceSwitcherRef = useRef<WorkspaceSwitcherState | null>(null)
   const workspaceSwitcherReleaseRef = useRef<WorkspaceSwitcherReleaseGuard | null>(null)
   if (!workspaceSwitcherReleaseRef.current) {
@@ -904,7 +910,7 @@ export function App() {
         modifier:
           current?.modifier ?? (event.metaKey ? 'Meta' : 'Control'),
         restoreSidebarCollapsed:
-          current?.restoreSidebarCollapsed ?? !sidebarOpen,
+          current?.restoreSidebarCollapsed ?? !sidebarPreferred,
         mode,
         projectId: project.id,
         currentKey: null,
@@ -994,7 +1000,7 @@ export function App() {
           selectedIndex:
             renderedCurrentKey && destinations.length > 1 ? 1 : 0,
           modifier: event.metaKey ? 'Meta' : 'Control',
-          restoreSidebarCollapsed: !sidebarOpen,
+          restoreSidebarCollapsed: !sidebarPreferred,
           mode: 'recent',
           projectId: null,
           currentKey: renderedCurrentKey,
@@ -1084,7 +1090,7 @@ export function App() {
     showArchivedProjects,
     projects,
     selectionRecency.sessions,
-    sidebarOpen
+    sidebarPreferred
   ])
 
   const activeProjects = useMemo(
@@ -2086,7 +2092,7 @@ export function App() {
       detail: 'Toggle the project navigator',
       keywords: ['navigation', 'panel'],
       icon: <PanelLeftClose size={15} />,
-      action: () => setSidebarOpen((current) => !current)
+      action: () => sidebarOpen ? setSidebarOpen(false) : showSidebar()
     },
     {
       id: 'action:archive',
@@ -2254,7 +2260,7 @@ export function App() {
           icon: collapsedProjectIds.has(target.id) ? <ChevronRight size={14} /> : <ChevronDown size={14} />,
           disabled: targetLinks.length === 0 &&
             !target.sessions.some((session) => !session.archived && isSidebarSession(session)),
-          action: () => { setSidebarOpen(true); toggleProjectCollapsed(target.id) }
+          action: () => { showSidebar(); toggleProjectCollapsed(target.id) }
         },
         ...(splitOpen
           ? [
@@ -2638,7 +2644,7 @@ export function App() {
           {!sidebarOpen && (
             <button
               className="icon-button sidebar-toggle"
-              onClick={() => setSidebarOpen(true)}
+              onClick={showSidebar}
               aria-label="Expand sidebar"
               title="Expand sidebar"
             >
@@ -3247,6 +3253,7 @@ export function App() {
               {paneAProject ? (
                 <PaneWorkspaceStack
                   activeProject={paneAProject}
+                  onReadingLayout={splitOpen ? undefined : setReadingLayout}
                   workspaceFocused={!splitOpen || focusedPane === 'a'}
                   projects={activeProjects}
                   connections={connections}

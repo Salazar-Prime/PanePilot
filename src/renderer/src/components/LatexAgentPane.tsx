@@ -146,50 +146,29 @@ export function LatexAgentPane({
     })
   }
 
+  const stopped = activeSession && ['completed', 'error'].includes(activeSession.state)
+  const modeToggle = activeSession?.latexChat && (
+    <div className="latex-mode-toggle" aria-label="Chat mode">
+      <button
+        className={activeSession.latexChat.mode === 'ask' ? 'active' : ''}
+        onClick={() => void setMode('ask')}
+        title="Ask without changing files"
+      >
+        Ask
+      </button>
+      <button
+        className={activeSession.latexChat.mode === 'edit' ? 'active edit' : 'edit'}
+        onClick={() => void setMode('edit')}
+        title="Allow edits in the attached scope"
+      >
+        Edit
+      </button>
+    </div>
+  )
+
   return (
     <>
       <aside className="latex-agent-pane" aria-hidden={!active}>
-        <header className="latex-agent-heading">
-          <div className="latex-agent-title">
-            <strong>Writing chats</strong>
-            {sessions.length > 0 && <small>{sessions.length}</small>}
-          </div>
-          <div className="latex-agent-heading-actions">
-            {sessions.length > 0 && (
-              <button
-                className="latex-agent-heading-button latex-agent-new-button"
-                onClick={onNewChat}
-                title="New writing chat"
-                aria-label="New writing chat"
-              >
-                <Plus size={13} />
-              </button>
-            )}
-            <button
-              className="latex-agent-heading-button"
-              title="Writing chat options"
-              aria-label="Writing chat options"
-              aria-haspopup="menu"
-              aria-expanded={menu?.kind === 'actions'}
-              onClick={(event) => {
-                const bounds = event.currentTarget.getBoundingClientRect()
-                setMenu((current) =>
-                  current?.kind === 'actions'
-                    ? null
-                    : {
-                        kind: 'actions',
-                        x: bounds.right - 208,
-                        y: bounds.bottom + 5
-                      }
-                )
-              }}
-            >
-              <MoreHorizontal size={14} />
-            </button>
-          </div>
-        </header>
-
-
         {activeSession && (
           <div className="latex-chat-context-bar">
             {sessions.length > 1 ? (
@@ -235,24 +214,40 @@ export function LatexAgentPane({
                 </span>
               </div>
             )}
-            {activeSession.latexChat && (
-              <div className="latex-mode-toggle" aria-label="Chat mode">
+            {stopped && modeToggle}
+            <div className="latex-agent-heading-actions">
+              {sessions.length > 0 && (
                 <button
-                  className={activeSession.latexChat.mode === 'ask' ? 'active' : ''}
-                  onClick={() => void setMode('ask')}
-                  title="Ask without changing files"
+                  className="latex-agent-heading-button latex-agent-new-button"
+                  onClick={onNewChat}
+                  title="New writing chat"
+                  aria-label="New writing chat"
                 >
-                  Ask
+                  <Plus size={13} />
                 </button>
-                <button
-                  className={activeSession.latexChat.mode === 'edit' ? 'active edit' : 'edit'}
-                  onClick={() => void setMode('edit')}
-                  title="Allow edits in the attached scope"
-                >
-                  Edit
-                </button>
-              </div>
-            )}
+              )}
+              <button
+                className="latex-agent-heading-button"
+                title="Writing chat options"
+                aria-label="Writing chat options"
+                aria-haspopup="menu"
+                aria-expanded={menu?.kind === 'actions'}
+                onClick={(event) => {
+                  const bounds = event.currentTarget.getBoundingClientRect()
+                  setMenu((current) =>
+                    current?.kind === 'actions'
+                      ? null
+                      : {
+                          kind: 'actions',
+                          x: bounds.right - 208,
+                          y: bounds.bottom + 5
+                        }
+                  )
+                }}
+              >
+                <MoreHorizontal size={14} />
+              </button>
+            </div>
           </div>
         )}
 
@@ -267,7 +262,7 @@ export function LatexAgentPane({
               />
             </div>
 
-            {['completed', 'error'].includes(activeSession.state) ? (
+            {stopped ? (
               <div className="latex-chat-ended">
                 <span>This tmux chat is stopped.</span>
                 <div>
@@ -301,6 +296,7 @@ export function LatexAgentPane({
                   rows={3}
                 />
                 <div>
+                  {modeToggle}
                   <button
                     className="latex-stop-button"
                     onClick={() => run(stop())}

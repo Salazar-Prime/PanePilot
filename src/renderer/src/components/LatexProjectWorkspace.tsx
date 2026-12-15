@@ -15,7 +15,6 @@ import type {
 } from 'react'
 import {
   Activity,
-  FileClock,
   Files,
   FileType2,
   FileText,
@@ -59,6 +58,8 @@ import { FilesPanel } from './FilesPanel'
 import { HistoryPanel } from './HistoryPanel'
 import { LatexAgentPane } from './LatexAgentPane'
 import { LatexChatLauncher } from './LatexChatLauncher'
+import { loadLatexManuscriptLayout } from '../lib/latexManuscriptLayout'
+import { LatexTools, useLatexDesk, type LatexTool } from './LatexDesk'
 import { LatexManuscript } from './LatexManuscript'
 import type { LatexSourceRequest } from '@shared/latexIntelligence'
 import { NotesPanel } from './NotesPanel'
@@ -115,6 +116,7 @@ export function LatexProjectWorkspace({
   onWorkspaceDestinationVisited,
   onSessionSelected,
   onSwapPanes,
+  onReadingLayout,
   onSelectSession,
   onChanged
 }: ProjectWorkspaceProps) {
@@ -150,6 +152,35 @@ export function LatexProjectWorkspace({
   const [chatLayout, setChatLayout] = useState(() =>
     loadLatexChatLayout(project.id)
   )
+  function openPdf() {
+    openedPdfProjects.add(project.id)
+    setPdfOpened(true)
+  }
+  const desk = useLatexDesk(chatLayout.hidden, hidden => updateChatLayout({ ...chatLayout, hidden }), openPdf)
+  const proof = tab === 'manuscript' && desk.mode === 'proof'
+  const pdfVisible = tab === 'pdf' || proof
+  const tool = tab === 'pdf' ? (chatLayout.hidden ? null : 'chat') : desk.tool
+  const reading = workspaceActive && tab === 'manuscript' && (proof || desk.mode === 'focus')
+
+  useLayoutEffect(() => {
+    if (!reading || !onReadingLayout) return
+    onReadingLayout(true)
+    return () => onReadingLayout(false)
+  }, [reading, onReadingLayout, project.id])
+
+  function showTool(next: LatexTool) {
+    if (next === 'chat' && tab === 'pdf') updateChatLayout({ ...chatLayout, hidden: false })
+    else {
+      if (tab !== 'manuscript') selectWorkspaceTab('manuscript')
+      desk.show(next)
+    }
+  }
+
+  function hideTool() {
+    if (tab === 'pdf') updateChatLayout({ ...chatLayout, hidden: true })
+    else desk.hide()
+  }
+
   const [resizingChat, setResizingChat] = useState(false)
   const workspaceRequestRef = useRef(0)
   const workbenchRef = useRef<HTMLDivElement>(null)
@@ -221,10 +252,7 @@ export function LatexProjectWorkspace({
   function selectWorkspaceTab(nextTab: WorkspaceTab) {
     if (nextTab !== 'pdf') setSourceRequest(null)
     latexWorkspaceTabs.set(project.id, nextTab)
-    if (nextTab === 'pdf') {
-      openedPdfProjects.add(project.id)
-      setPdfOpened(true)
-    }
+    if (nextTab === 'pdf') openPdf()
     setTab(nextTab)
   }
 
@@ -334,6 +362,9 @@ export function LatexProjectWorkspace({
     setSelectedSectionId(null)
     setOpenFileRequest(null)
     setChatLayout(loadLatexChatLayout(project.id))
+    desk.choose('desk')
+    if (!loadLatexManuscriptLayout(project.id).commentsHidden) desk.show('comments')
+    setInlineHistoryRequest(null)
     chatResizeRef.current = null
     setResizingChat(false)
     if (!cached) void loadWorkspace()
@@ -362,7 +393,7 @@ export function LatexProjectWorkspace({
       const resize = chatResizeRef.current
       if (resize) {
         saveLatexChatLayout(project.id, {
-          hidden: false,
+          hidden: chatLayout.hidden,
           width: resize.latestWidth
         })
       }
@@ -427,7 +458,7 @@ export function LatexProjectWorkspace({
 
   useEffect(() => {
     if (openSessionRequest == null) return
-    selectWorkspaceTab('manuscript')
+    showTool('chat')
     onOpenSessionRequestHandled(openSessionRequest)
   }, [openSessionRequest, onOpenSessionRequestHandled])
 
@@ -506,7 +537,7 @@ export function LatexProjectWorkspace({
   async function startChat(input: StartLatexChatInput) {
     const session = await window.projectConsole.latex.startChat(input)
     await onChanged()
-    selectWorkspaceTab('manuscript')
+    showTool('chat')
     onSessionSelected(session.id)
     onSelectSession(session.id)
   }
@@ -575,7 +606,7 @@ export function LatexProjectWorkspace({
   }
 
   async function selectShortcutSession(id: string) {
-    selectWorkspaceTab('manuscript')
+    showTool('chat')
     onSessionSelected(id, { revealSidebar: false })
     onSelectSession(id)
   }
@@ -639,7 +670,7 @@ export function LatexProjectWorkspace({
 
     event.preventDefault()
     updateChatLayout({
-      hidden: false,
+      hidden: chatLayout.hidden,
       width: clampLatexChatWidth(
         nextWidth,
         workbenchRef.current?.getBoundingClientRect().width
@@ -659,7 +690,7 @@ export function LatexProjectWorkspace({
     return counts
   }, [sessions])
 
-  if (loading || workspace?.details.projectId !== project.id) {
+  if (loading || (workspace && workspace.details.projectId !== project.id)) {
     return (
       <div className="capability-empty latex-loading">
         <LoaderCircle className="spin" size={30} />
@@ -725,8 +756,6 @@ export function LatexProjectWorkspace({
           <ShortcutKeytip value="H" open={projectShortcuts.open} />
         </button>
         <div className="latex-tab-meta">
-          <FileClock size={13} />
-          <span>{workspace.details.mainFile}</span>
           {refreshingWorkspace && (
             <LoaderCircle
               className="spin latex-background-refresh"
@@ -739,12 +768,10 @@ export function LatexProjectWorkspace({
               Refresh failed
             </span>
           )}
-          {chatLayout.hidden && (
+          {!tool && tab === 'pdf' && (
             <button
               className="latex-chat-show-button"
-              onClick={() =>
-                updateChatLayout({ ...chatLayout, hidden: false })
-              }
+              onClick={() => showTool('chat')}
               title="Show the writing chat beside the manuscript or PDF"
             >
               <PanelRightOpen size={12} /> Chat
@@ -765,7 +792,7 @@ export function LatexProjectWorkspace({
       <div
         ref={workbenchRef}
         className={`latex-workbench ${
-          chatLayout.hidden ? 'chat-hidden' : 'chat-visible'
+          tool ? 'chat-visible' : 'chat-hidden'
         } ${resizingChat ? 'resizing' : ''} ${
           tab === 'manuscript' || tab === 'pdf' ? '' : 'cached'
         }`}
@@ -775,6 +802,7 @@ export function LatexProjectWorkspace({
           } as CSSProperties
         }
         aria-hidden={tab !== 'manuscript' && tab !== 'pdf'}
+        data-mode={tab === 'manuscript' ? desk.mode : 'pdf'}
       >
         <div className="latex-workbench-main">
           <div
@@ -786,6 +814,7 @@ export function LatexProjectWorkspace({
             <LatexManuscript
               key={project.id}
               visible={workspaceActive && tab === 'manuscript'}
+              desk={desk}
               project={project}
               workspace={workspace}
               inlineEdits={inlineEdits}
@@ -807,16 +836,16 @@ export function LatexProjectWorkspace({
               onOpenFile={openFile}
               onShowInPdf={(source) => {
                 setSourceRequest({ ...source, id: ++sourceRequestCounter.current })
-                selectWorkspaceTab('pdf')
+                if (!proof) selectWorkspaceTab('pdf')
               }}
             />
           </div>
           {pdfOpened && (
             <div
               className={`workspace-panel-cache ${
-                tab === 'pdf' ? 'active' : ''
+                pdfVisible ? 'active' : ''
               }`}
-              aria-hidden={tab !== 'pdf'}
+              aria-hidden={!pdfVisible}
             >
               <Suspense
                 fallback={
@@ -833,7 +862,8 @@ export function LatexProjectWorkspace({
                   local={project.connectionId === 'local'}
                   sourceRequest={sourceRequest}
                   onSourceRequestHandled={sourceRequestHandled}
-                  visible={workspaceActive && tab === 'pdf'}
+                  visible={workspaceActive && pdfVisible}
+                  proof={proof}
                 />
               </Suspense>
             </div>
@@ -842,40 +872,43 @@ export function LatexProjectWorkspace({
         <div
           className="latex-agent-resizer"
           role="separator"
-          aria-label="Resize writing chat"
+          aria-label="Resize writing tools"
           aria-orientation="vertical"
           aria-valuemin={MIN_LATEX_CHAT_WIDTH}
           aria-valuemax={MAX_LATEX_CHAT_WIDTH}
           aria-valuenow={chatLayout.width}
           aria-valuetext={`${chatLayout.width} pixels wide`}
-          tabIndex={chatLayout.hidden ? -1 : 0}
+          tabIndex={tool ? 0 : -1}
           onPointerDown={beginChatResize}
           onKeyDown={handleChatResizeKey}
         />
-        <LatexAgentPane
-          key={project.id}
-          active={
-            workspaceActive && !chatLayout.hidden &&
-            (tab === 'manuscript' || tab === 'pdf')
-          }
-          sessions={sessions}
-          sections={workspace.sections}
-          projectFolder={project.folder}
-          activeSessionId={activeSession?.id ?? null}
-          onSelectSession={(id) => {
-            onSessionSelected(id)
-            onSelectSession(id)
-          }}
-          onNewChat={() => setShowLauncher(true)}
-          onChanged={onChanged}
-          onPromptSent={() => {
-            window.setTimeout(() => void refreshChanges(), 700)
-          }}
-          onOpenFile={openFile}
-          onHide={() =>
-            updateChatLayout({ ...chatLayout, hidden: true })
-          }
-        />
+        <div className="latex-inspector" data-tool={tool ?? 'closed'}>
+          {tool && tool !== 'review' && <LatexTools tool={tool} onShow={showTool}
+            edits={inlineEdits.length} comments={comments.length} onHide={hideTool} />}
+          <div ref={desk.setTarget} className="latex-inspector-content" />
+          <LatexAgentPane
+            key={project.id}
+            active={
+              workspaceActive && tool === 'chat' &&
+              (tab === 'manuscript' || tab === 'pdf')
+            }
+            sessions={sessions}
+            sections={workspace.sections}
+            projectFolder={project.folder}
+            activeSessionId={activeSession?.id ?? null}
+            onSelectSession={(id) => {
+              onSessionSelected(id)
+              onSelectSession(id)
+            }}
+            onNewChat={() => setShowLauncher(true)}
+            onChanged={onChanged}
+            onPromptSent={() => {
+              window.setTimeout(() => void refreshChanges(), 700)
+            }}
+            onOpenFile={openFile}
+            onHide={() => hideTool()}
+          />
+        </div>
       </div>
       <div
         className={`workspace-panel-cache ${tab === 'notes' ? 'active' : ''}`}

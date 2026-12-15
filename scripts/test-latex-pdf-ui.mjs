@@ -110,6 +110,19 @@ if (!process.versions.electron) {
       assert.ok(await evaluate('window.pdfStats.geometryReads') < 100, 'Scroll locates pages without 500 geometry reads per frame')
       assert.ok(await evaluate(`document.querySelector('[data-pdf-page="400"]').style.width.startsWith('792')`), 'Visited variable-size landscape page uses actual dimensions')
       const savedReading = await evaluate('window.readView()')
+      const readsBeforeProof = diskReads
+      await evaluate(`window.showPanes([{key:'long',project:'long',proof:true}])`)
+      await waitFor(`parseFloat(document.querySelector('[data-pdf-page="400"]').style.width)<700`)
+      await delay(150)
+      const proofView = await evaluate('window.readView()')
+      assert.equal(proofView.page, savedReading.page, 'Fitting a page for Proof Split retains the active page')
+      await evaluate(`window.showPanes([{key:'long',project:'long'}])`)
+      await waitFor(`document.querySelector('[data-pdf-page="400"]').style.width.startsWith('792')`)
+      await delay(150)
+      const fullView = await evaluate('window.readView()')
+      assert.equal(fullView.page, savedReading.page)
+      assert.ok(Math.abs(fullView.offset - savedReading.offset) < 3, `Proof Split round trip keeps the reading position: ${JSON.stringify({savedReading,proofView,fullView})}`)
+      assert.equal(diskReads, readsBeforeProof, 'Proof Split does not fetch another PDF')
       await evaluate(`window.showPanes([]);window.evictGeometry()`)
       await waitFor(`!document.querySelector('.latex-pdf-preview')`)
       await evaluate(`window.fixtureApi.configure('long',2,'external-replacement')`)
@@ -227,7 +240,7 @@ if (!process.versions.electron) {
       await snapshots.disposeOwner(1)
       assert.equal((await readdir(temp)).filter((name) => name.startsWith('panepilot-pdf-snapshots-')).length, 0)
       process.stdout.write(JSON.stringify({ passed: true, initialGetPageCalls500Pages: firstCalls,
-        assertions: ['near-viewport page acquisition', 'bounded scroll geometry reads', 'variable page dimensions', 'reading-position restore after geometry eviction', 'zoom/compile reading anchor', 'failed PDF parse retention and loading-task cleanup', 'immutable external-change revisit', 'split-pane exact printed snapshot', 'hot-budget cold revisit', 'PDF document destruction', 'owner temporary-file cleanup'] }) + '\n')
+        assertions: ['near-viewport page acquisition', 'bounded scroll geometry reads', 'variable page dimensions', 'reading-position restore after geometry eviction', 'zoom/compile reading anchor', 'Proof Split round trip', 'failed PDF parse retention and loading-task cleanup', 'immutable external-change revisit', 'split-pane exact printed snapshot', 'hot-budget cold revisit', 'PDF document destruction', 'owner temporary-file cleanup'] }) + '\n')
       window.destroy(); app.exit(0)
     } catch (error) {
       console.error(error); await snapshots.dispose(); window.destroy(); app.exit(1)
@@ -250,5 +263,5 @@ function fixture() {
     window.evictGeometry=()=>{for(let n=0;n<4097;n++)savePdfPageSize('evict',n,{width:612,height:792})};
     window.showFiles=(id,path)=>root.render(<PdfPreview key={id+':'+path} projectId={id} path={path} kind='file' local/>);
     window.readView=()=>{const root=document.querySelector('.latex-pdf-pasteboard');const page=Number(document.querySelector('input[type=number]').value);const element=root.querySelector('[data-pdf-page=\"'+page+'\"]');return {page,scrollTop:root.scrollTop,offset:root.getBoundingClientRect().top-element.getBoundingClientRect().top}};
-    window.showPanes=(panes)=>root.render(<>{panes.map(p=><div className='pane' key={p.key} data-pane={p.key}><LatexPdfPreview projectId={p.project} mainFile='main.tex' local sourceRequest={p.sourceRequest}/></div>)}</>);`
+    window.showPanes=(panes)=>root.render(<>{panes.map(p=><div className='pane latex-workbench' key={p.key} data-pane={p.key} data-mode={p.proof?'proof':'pdf'} style={{maxWidth:p.proof?440:undefined}}><LatexPdfPreview proof={p.proof} projectId={p.project} mainFile='main.tex' local sourceRequest={p.sourceRequest}/></div>)}</>);`
 }

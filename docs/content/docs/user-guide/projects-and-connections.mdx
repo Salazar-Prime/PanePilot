@@ -95,7 +95,25 @@ either project removes the link.
 ## LaTeX editor
 
 **Manuscript** opens directly in CodeMirror 6 for every local and SSH project.
-It includes TeX highlighting, command completion, linked
+Use the four layout buttons at the right end of the source toolbar. Hover over an
+icon to see its name.
+
+- **Quiet Desk** is the default. Pick a section in **Outline** on the left.
+  **Chat**, **Comments**, and **Edits** share one resizable panel on the right.
+  Hide it to give the editor more room; its tools move to the source toolbar.
+- **Proof Split** shows the existing PDF alongside the source, or below it in a
+  narrow pane. Use **Show in PDF** to find your cursor in the output. Switching
+  layouts does not run a compile or pick up a newer PDF from disk.
+- **Focus** centers the source in larger type. Hover over the ticks on the left
+  to jump to a section. Focus and Proof Split temporarily hide the project
+  sidebar when only one project pane is open.
+- **Review** pairs numbered source markers with comments and inline edits.
+  Filter the list or use the arrows to move between items. Strikethroughs
+  show previous wording without inserting it into the file. An edit whose
+  replacement cannot be located unambiguously remains in the list.
+
+The outline numbers help you navigate; they do not control LaTeX numbering.
+The editor includes TeX highlighting, command completion, linked
 environment snippets, environment folding, bracket matching, and search.
 Reference suggestions include project `\label` entries. Citation suggestions come
 from project `.bib` files and `\bibitem` entries, with title, author, year, and file
@@ -115,7 +133,7 @@ show an explanation; the compiled PDF remains authoritative.
 
 To jump from source to output, place the cursor in typeset text or an equation
 and click **Show in PDF**, or use the editor context menu. PanePilot first saves
-pending source changes, opens the existing PDF tab, and highlights the typeset
+pending source changes, reveals the existing PDF, and highlights the typeset
 location for five seconds without changing zoom or recreating the writing chat.
 It never compiles or reloads a newer PDF merely to navigate.
 
@@ -129,8 +147,7 @@ those copies are cleaned up on success or failure. A forced process termination
 can leave temporary files for operating-system cleanup. PDF-to-source navigation
 and Overleaf's visual editor are not included.
 
-The existing Document Map, section chats, PDF tab, image hover previews, and
-scrolling margin comments remain available. Select source text and choose **Edit**
+Select source text and choose **Comment** to leave a note beside the passage, or **Edit**
 to request an AI replacement. You can keep typing elsewhere while it runs; the
 **Edits** history retains the instruction, original, replacement, and rollback.
 Autosave runs after a 700 ms pause. When an external change conflicts with your

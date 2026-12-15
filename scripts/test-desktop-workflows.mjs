@@ -48,6 +48,11 @@ if (!process.versions.electron) {
     if (process.env.PANEPILOT_LINK_SCREENSHOT && await access(join(temp, 'project-links.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_LINK_SCREENSHOT, await readFile(join(temp, 'project-links.png')))
     if (process.env.PANEPILOT_REMOTE_BROWSER_SCREENSHOT && await access(join(temp, 'remote-browser.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_REMOTE_BROWSER_SCREENSHOT, await readFile(join(temp, 'remote-browser.png')))
     if (process.env.PANEPILOT_SOURCE_SCREENSHOT && await access(join(temp, 'source.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_SOURCE_SCREENSHOT, await readFile(join(temp, 'source.png')))
+    if (process.env.PANEPILOT_LATEX_LAYOUTS && result.passed) {
+      for (const mode of ['desk', 'proof', 'focus', 'review']) {
+        await writeFile(join(process.env.PANEPILOT_LATEX_LAYOUTS, mode + '.png'), await readFile(join(temp, mode + '.png')))
+      }
+    }
     result.sourceRevision = revision
     await mkdir(dirname(output), { recursive: true })
     await writeFile(output, JSON.stringify(result, null, 2) + '\n')
@@ -547,6 +552,27 @@ async function runFixture() {
     await waitFor('!!document.querySelector(".latex-math-preview .katex")', 'Bundled math module and styles render under production CSP')
     await withManuscript(`view.contentDOM.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`)
     await waitFor('!document.querySelector(".latex-math-preview")', 'Math preview dismisses with Escape')
+    const layoutReads = ipcCounts['latex:get-pdf-snapshot']
+    await evaluate('window.fixturePdfNode=document.querySelector(".latex-pdf-preview")')
+    const changeLayout = async (label, mode) => {
+      await evaluate(`document.querySelector('.latex-modes [aria-label="${label}"]').click()`)
+      await waitFor(`document.querySelector('.latex-workbench').dataset.mode==='${mode}' && window.fixtureCodeMirrorNode.clientWidth>100`, label)
+      if (process.env.PANEPILOT_LATEX_LAYOUTS) {
+        await delay(550)
+        await writeFile(join(temp, mode + '.png'), (await window.webContents.capturePage()).toPNG())
+      }
+    }
+    await changeLayout('Proof Split', 'proof')
+    await waitFor('window.fixturePdfNode.clientWidth>100 && window.fixturePdfNode===document.querySelector(".latex-pdf-preview")', 'Proof Split reuses the open PDF next to the source')
+    await changeLayout('Focus', 'focus')
+    assert.equal(await evaluate('window.fixturePdfNode.clientWidth'), 0)
+    assert.equal(await evaluate('document.querySelector(".latex-inspector").clientWidth'), 0)
+    await changeLayout('Review', 'review')
+    await waitFor('document.querySelector(".latex-review")?.clientWidth>100', 'Review inspector opens')
+    await changeLayout('Quiet Desk', 'desk')
+    assert.equal(await evaluate('document.querySelector(".latex-manuscript .cm-editor")===window.fixtureCodeMirrorNode'), true)
+    assert.equal(ipcCounts['latex:get-pdf-snapshot'], layoutReads, 'Layout changes never replace the snapshot')
+    steps.push('Quiet Desk, Proof Split, Focus and Review share a single live source editor and PDF viewer.')
     await clickText('.latex-show-in-pdf', 'Show in PDF')
     await waitFor('document.querySelector(".latex-pdf-inline-error")?.textContent.includes("Recompile")', 'Source navigation requests a compile when the snapshot has no SyncTeX data')
     const fileNavigationSnapshot = await api(`files.getPdfSnapshot(${JSON.stringify(latex.id)},'main.pdf',false)`)

@@ -15,7 +15,7 @@ if (!process.versions.electron) {
   try {
     await writeFile(join(temp, 'fixture.tsx'), fixture())
     const css = await readFile(join(root, 'src/renderer/src/styles.css'), 'utf8')
-    await writeFile(join(temp, 'index.html'), `<html><head><meta charset="UTF-8"><style>${css}\nhtml,body,#root{height:100%;margin:0}#root{display:flex;flex-direction:column}.fixture-workspace{height:100%;min-height:0}.fixture-workspace>.latex-manuscript{height:100%}.shared-panes{height:100%;display:flex}.shared-panes>div{height:100%;flex:1;min-width:0}</style></head><body><div id="root"></div><script type="module" src="/fixture.tsx"></script></body></html>`)
+    await writeFile(join(temp, 'index.html'), `<html><head><meta charset="UTF-8"><style>${css}\nhtml,body,#root{height:100%;margin:0}#root{display:flex;flex-direction:column}.fixture-workspace{height:100%;min-height:0}.fixture-workspace>.latex-manuscript{height:100%;flex:1;min-width:0}.fixture-workspace>.latex-inspector{width:310px;flex:none}.shared-panes{height:100%;display:flex}.shared-panes>div{height:100%;flex:1;min-width:0}</style></head><body><div id="root"></div><script type="module" src="/fixture.tsx"></script></body></html>`)
     const { build } = await import('vite')
     await build({ configFile: false, root: temp, base: './', logLevel: 'warn',
       resolve: { alias: { '@shared': join(root, 'src/shared') } },
@@ -101,6 +101,15 @@ if (!process.versions.electron) {
       assert.ok(await evaluate('window.fixture.text().includes("Unrelated typing")'), 'The mapped replacement preserves typing before the tracked range')
       assert.equal(await evaluate('window.fixture.view().dom===window.originalEditor'), true, 'Applying AI text never remounts the editor')
       await wait('window.fixture.saved().includes("Unrelated typing")')
+      const cleanSource = await evaluate('window.fixture.text()')
+      await evaluate('document.querySelector(".latex-modes [aria-label=Review]").click()')
+      await wait('!!document.querySelector(".latex-review-tag.edit del")')
+      assert.equal(await evaluate('document.querySelector(".latex-review-tag.edit del").textContent'), 'This sentence is too long.')
+      await evaluate('document.querySelector(".latex-review-tag.edit button").click()')
+      await wait('!!document.querySelector(".latex-review-entry[aria-current=true] .latex-inline-history-detail")')
+      assert.equal(await evaluate('window.fixture.text()'), cleanSource, 'Review is a decoration, not an edit')
+      await evaluate('document.querySelector(".latex-modes button").click()')
+      await wait('!document.querySelector(".latex-review-tag")')
       await click('.latex-inline-chat-button', 'Edits 1')
       await evaluate('document.querySelector(".latex-inline-history-summary").click()')
       await wait('!!document.querySelector(".latex-inline-history-detail")')
@@ -134,6 +143,11 @@ if (!process.versions.electron) {
       await delay(100)
       assert.ok(await evaluate('parseFloat(document.querySelector(".latex-comment-card").style.top)') < noteTop, 'Proof notes follow editor scrolling')
 
+      await evaluate('document.querySelector(".latex-modes [aria-label=Review]").click()')
+      await wait('!!document.querySelector(".latex-review-tag.comment") && document.querySelectorAll(".latex-review-entry").length === 2')
+      await click('.latex-review-filter button', 'Comments 1')
+      await wait('document.querySelectorAll(".latex-review-entry").length === 1')
+      await evaluate('document.querySelector(".latex-modes button").click()')
       await evaluate('window.fixture.externalChange()')
       await wait('window.fixture.text().includes("External source revision.")')
       assert.ok(await evaluate('window.fixture.text().includes("New thought before rollback.")'), 'Clean external source refreshes keep the rest of the source')
@@ -155,7 +169,7 @@ if (!process.versions.electron) {
       assert.ok(Math.abs(await evaluate('window.fixture.view().scrollDOM.scrollTop') - scroll) < 5, 'Workspace remount restores the reading position')
 
       await evaluate('document.querySelector(".fixture-workspace").style.width="550px"')
-      await wait('getComputedStyle(document.querySelector(".latex-comments-toggle")).fontSize==="0px"')
+      await wait('getComputedStyle(document.querySelector(".latex-comments-toggle span")).display==="none"')
       assert.ok(await evaluate('const bar=document.querySelector(".latex-source-toolbar");bar.scrollWidth<=bar.clientWidth'), 'Narrow toolbar fits its pane')
       await evaluate('document.querySelector(".fixture-workspace").style.width=""')
 
@@ -209,6 +223,7 @@ Let $f(x) = \frac{x^2}{1+x}$ describe the response.
 import React,{useState}from'react';import{createRoot}from'react-dom/client';
 import{EditorView}from'@codemirror/view';
 import{startCompletion,closeCompletion,currentCompletions}from'@codemirror/autocomplete';
+import{useLatexDesk}from'../src/renderer/src/components/LatexDesk';
 import{LatexManuscript}from'../src/renderer/src/components/LatexManuscript';
 import{CodeMirrorLatexEditor}from'../src/renderer/src/components/CodeMirrorLatexEditor';
 import{monaco}from'../src/renderer/src/lib/monaco';
@@ -242,10 +257,11 @@ function Shared(){const[state,setState]=useState({first:true,second:false,a:shar
 function App(){const[state,setState]=useState({project:'local',visible:true,nonce:0,shared:false,histories:[],section:null});patch=update=>setState(current=>({...current,...update}));const id=state.project;
 const details={projectId:id,mainFile:'main.tex',contextFolder:'context',overleafUrl:null,compiler:'auto'};
 const workspace={details,contextAvailable:true,sections:[{id:'intro',projectId:id,title:'Introduction',level:2,sourceFile:'main.tex',startLine:3,endLine:160,ordinal:0}]};
-return state.shared?<Shared/>:<div className="fixture-workspace" style={{display:state.visible?'block':'none'}}><LatexManuscript key={id+state.nonce} visible={state.visible} project={{id,name:'Editor preview',type:'latex',connectionId:id==='remote'?'ssh:fixture-only':'local',folder:'/fixture',latex:details}} workspace={workspace} inlineEdits={state.histories} comments={comments} inlineRunning={false} selectedSectionId={state.section} chatCounts={new Map()} changes={null} onSelectSection={section=>patch({section})} onOpenContext={()=>{}} onClearChanges={async()=>{}} onWorkspaceRefresh={async()=>{}} onOpenFile={()=>{}}
+const desk=useLatexDesk(true,()=>{},()=>{});
+return state.shared?<Shared/>:<div className="fixture-workspace" style={{display:state.visible?'flex':'none'}}><LatexManuscript desk={desk} key={id+state.nonce} visible={state.visible} project={{id,name:'Editor preview',type:'latex',connectionId:id==='remote'?'ssh:fixture-only':'local',folder:'/fixture',latex:details}} workspace={workspace} inlineEdits={state.histories} comments={comments} inlineRunning={false} selectedSectionId={state.section} chatCounts={new Map()} changes={null} onSelectSection={section=>patch({section})} onOpenContext={()=>{}} onClearChanges={async()=>{}} onWorkspaceRefresh={async()=>{}} onOpenFile={()=>{}}
 onShowInPdf={request=>{pdfRequest=request}} onInlineEdit={(selection,instruction)=>new Promise(resolve=>{job={project:id,selection,instruction,resolve}})}
 onRollbackInlineEdit={async(editId)=>{const edit=histories.find(edit=>edit.id===editId);const value=sources.get(id);const at=value.indexOf(edit.replacementText);if(at<0||value.indexOf(edit.replacementText,at+1)>=0)throw Error('Cannot safely locate replacement');sources.set(id,value.slice(0,at)+edit.originalText+value.slice(at+edit.replacementText.length));edit.status='rolled-back';patch({histories:[...histories]});return edit}}
 onDeleteInlineEdit={async(editId)=>{histories=histories.filter(edit=>edit.id!==editId);patch({histories:[...histories]})}}
-onCreateComment={async(selection,body)=>{const comment={...selection,id:'comment',projectId:id,selectedText:selection.text,body,prefixContext:'',suffixContext:'',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};comments=[...comments,comment];patch({});return comment}} onDeleteComment={async()=>{comments=[];patch({})}}/></div>}
+onCreateComment={async(selection,body)=>{const comment={...selection,id:'comment',projectId:id,selectedText:selection.text,body,prefixContext:'',suffixContext:'',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};comments=[...comments,comment];patch({});return comment}} onDeleteComment={async()=>{comments=[];patch({})}}/><div className="latex-inspector" data-tool={desk.tool??"closed"}><div className="latex-inspector-content" ref={desk.setTarget}/></div></div>}
 createRoot(document.getElementById('root')).render(<App/>);
 ` }
