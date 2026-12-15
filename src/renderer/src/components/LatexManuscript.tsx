@@ -1,7 +1,7 @@
-import { Editor, monaco, recordEditorSave } from '../lib/monaco'
+import { monaco, recordEditorSave } from '../lib/monaco'
 import { LatexSourceCache, type LatexSourceSnapshot } from '../lib/latexSourceCache'
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { loadLatexEditorEngine, saveLatexEditorEngine, type LatexEditorEngine, type LatexEditorHandle } from '../lib/latexEditorAdapter'
+import type { LatexEditorHandle } from '../lib/latexEditorAdapter'
 import { cachedUpdateRestartGuard, useUpdateRestartGuard } from '../lib/updateRestartGuards'
 import {
   BookOpenText,
@@ -36,7 +36,6 @@ import type {
   LatexWorkspace,
   Project
 } from '@shared/types'
-import { latexMonarchLanguage } from '../lib/latexLanguage'
 import {
   loadLatexManuscriptLayout,
   saveLatexManuscriptLayout
@@ -53,32 +52,6 @@ import { useLatexReferenceIndex } from '../lib/useLatexReferenceIndex'
 import type { LatexSourceLocation } from '@shared/latexIntelligence'
 
 const CodeMirrorLatexEditor = lazy(() => import('./CodeMirrorLatexEditor').then((module) => ({ default: module.CodeMirrorLatexEditor })))
-
-if (!monaco.languages.getLanguages().some((language) => language.id === 'latex')) {
-  monaco.languages.register({ id: 'latex', extensions: ['.tex'] })
-  monaco.languages.setMonarchTokensProvider('latex', latexMonarchLanguage)
-}
-
-monaco.editor.defineTheme('panepilot-latex', {
-  base: 'vs-dark',
-  inherit: true,
-  rules: [
-    { token: 'comment', foreground: '68717E', fontStyle: 'italic' },
-    { token: 'keyword', foreground: '9AA9FF', fontStyle: 'bold' },
-    { token: 'type.identifier', foreground: '7CCBB2' },
-    { token: 'delimiter', foreground: 'C6A96A' },
-    { token: 'operator', foreground: 'D48E9B' }
-  ],
-  colors: {
-    'editor.background': '#0A0C11',
-    'editor.foreground': '#D7DAE2',
-    'editorLineNumber.foreground': '#434A57',
-    'editorLineNumber.activeForeground': '#929BAA',
-    'editorCursor.foreground': '#A8B5FF',
-    'editor.selectionBackground': '#5368C444',
-    'editor.lineHighlightBackground': '#12151D'
-  }
-})
 
 const latexSourceSnapshots = new LatexSourceCache((key) => cachedUpdateRestartGuard(`latex:${key}`, null))
 
@@ -292,8 +265,7 @@ export function LatexManuscript({
   const [draft, setDraft] = useState(initialSourceRef.current?.draft ?? '')
   const [loading, setLoading] = useState(initialSourceRef.current == null)
   const [saving, setSaving] = useState(false)
-  const [editorEngine, setEditorEngine] = useState(() => loadLatexEditorEngine(project.id))
-  const references = useLatexReferenceIndex(project.id, visible && editorEngine === 'codemirror')
+  const references = useLatexReferenceIndex(project.id, visible)
   const [editorReady, setEditorReady] = useState(0)
   const [sendingInlineEdit, setSendingInlineEdit] = useState(false)
   const [inlineEdit, setInlineEdit] = useState<InlineEditState | null>(null)
@@ -325,8 +297,6 @@ export function LatexManuscript({
   const editorRef = useRef<LatexEditorHandle | null>(null)
   const sourceNavigationRef = useRef<() => Promise<void>>(async () => {})
   const finderActionRef = useRef<{ dispose(): void } | null>(null)
-  const graphicHoverRef = useRef<{ dispose(): void } | null>(null)
-  const graphicCommandRef = useRef<{ dispose(): void } | null>(null)
   const graphicPreviewCacheRef = useRef(
     new Map<string, Promise<FilePreview | null>>()
   )
@@ -539,9 +509,7 @@ export function LatexManuscript({
     ) {
       return
     }
-    // Classic is created while its wrapper is hidden. Measure its newly
-    // visible container before restoring an offset, otherwise Monaco clamps
-    // that offset against its initial tiny scroll range.
+    // Request fresh layout before restoring the virtualized scroll position.
     editor.layout()
     const selection = model.validateRange(
       new monaco.Range(
@@ -559,8 +527,7 @@ export function LatexManuscript({
     pendingViewRestoreRef.current = null
   }, [loading, path, savedContent, editorReady])
 
-  // Monaco's React wrapper applies a controlled value in its passive effect.
-  // Restore after that child effect, not before the replacement moves markers.
+  // Restore after the editor has applied the refreshed document to its model.
   useEffect(() => {
     const remembered = pendingReloadViewRef.current
     const editor = editorRef.current
@@ -609,8 +576,6 @@ export function LatexManuscript({
       }
       rememberCurrentView()
       finderActionRef.current?.dispose()
-      graphicHoverRef.current?.dispose()
-      graphicCommandRef.current?.dispose()
       commentDecorationsRef.current?.clear()
       for (const disposable of inlineEditDisposablesRef.current) {
         disposable.dispose()
@@ -805,16 +770,6 @@ export function LatexManuscript({
     return currentSourceRef.current.draft === snapshot
   }
 
-  async function changeEditorEngine(engine: LatexEditorEngine) {
-    if (engine === editorEngine || inlineBusy || savingComment || !(await canNavigate())) return
-    rememberCurrentView()
-    pendingViewRestoreRef.current = loadLatexManuscriptView(project.id)
-    setInlineEdit(null)
-    setCommentComposer(null)
-    saveLatexEditorEngine(project.id, engine)
-    setEditorEngine(engine)
-  }
-
   async function showSourceInPdf() {
     if (!onShowInPdf || inlineBusy || busyInlineEditId != null || !(await canNavigate())) return
     const position = editorRef.current?.getSelection()?.getPosition()
@@ -908,8 +863,6 @@ export function LatexManuscript({
     editorRef.current = editor
     setEditorReady((value) => value + 1)
     finderActionRef.current?.dispose()
-    graphicHoverRef.current?.dispose()
-    graphicCommandRef.current?.dispose()
     for (const disposable of inlineEditDisposablesRef.current) {
       disposable.dispose()
     }
@@ -919,62 +872,6 @@ export function LatexManuscript({
         editor,
         showActiveFileInFinder
       )
-    }
-    if (editor.kind !== 'codemirror') {
-      const openGraphicCommand = `panepilot.latex.open-graphic.${project.id.replace(
-        /[^a-z0-9_-]/gi,
-        '-'
-      )}`
-      graphicCommandRef.current = monaco.editor.registerCommand(
-        openGraphicCommand,
-        (_accessor, target: unknown) => {
-          if (typeof target !== 'string') return
-          onOpenFile({ path: target, line: null, column: null })
-        }
-      )
-      graphicHoverRef.current = monaco.languages.registerHoverProvider('latex', {
-        provideHover: async (model, position, token) => {
-          if (model !== editor.getModel()) return null
-          const reference = latexGraphicAtColumn(
-            model.getLineContent(position.lineNumber),
-            activeFinderPathRef.current,
-            position.column
-          )
-          if (!reference) return null
-          const resolved = await resolveGraphicPreview(
-            reference.candidates,
-            reference.source
-          )
-          if (!resolved || token.isCancellationRequested) return null
-          const commandUri = `command:${openGraphicCommand}?${encodeURIComponent(
-            JSON.stringify([resolved.path])
-          )}`
-          const safeLabel = resolved.path.replace(/[`\[\]]/g, '\\$&')
-          let value = ''
-          if (resolved.preview.imageDataUrl) {
-            value = `[![Open ${safeLabel} in Files](${resolved.preview.imageDataUrl})](${commandUri})\n\n`
-          } else if (resolved.preview.imageMimeType && resolved.preview.truncated) {
-            value = '**Preview unavailable:** this image exceeds 5 MB.\n\n'
-          } else {
-            value = '**Inline preview unavailable for this graphic format.**\n\n'
-          }
-          value += `[Open \`${safeLabel}\` in Files](${commandUri})`
-          const markdown: monaco.IMarkdownString = {
-            value,
-            isTrusted: { enabledCommands: [openGraphicCommand] },
-            supportHtml: true
-          }
-          return {
-            range: new monaco.Range(
-              position.lineNumber,
-              reference.startColumn,
-              position.lineNumber,
-              reference.endColumn
-            ),
-            contents: [markdown]
-          }
-        }
-      })
     }
     applyDecorations()
     applyCommentDecorations()
@@ -1070,10 +967,6 @@ export function LatexManuscript({
       editor.onDidChangeCursorSelection(() => {
         scheduleViewMemory()
         captureSelection()
-      }),
-      editor.onDidChangeModel(() => {
-        captureSelection()
-        scheduleCommentAnchors()
       }),
       editor.onDidScrollChange(() => {
         scheduleViewMemory()
@@ -1583,13 +1476,6 @@ export function LatexManuscript({
               {fileChanges.additions + fileChanges.modifications + fileChanges.deletions} changes
             </small>
           )}
-          <select className="latex-editor-engine" aria-label="LaTeX editor"
-            title="Try the CodeMirror LaTeX editor; Classic remains available"
-            value={editorEngine} disabled={loading || saving || inlineBusy || savingComment || busyInlineEditId != null}
-            onChange={(event) => void changeEditorEngine(event.target.value as LatexEditorEngine)}>
-            <option value="classic">Classic editor</option>
-            <option value="codemirror">LaTeX editor · Preview</option>
-          </select>
           {onShowInPdf && <button className="secondary-button latex-show-in-pdf" aria-label="Show source position in PDF"
             title="Show the current cursor position in the compiled PDF" disabled={loading || saving || inlineBusy || busyInlineEditId != null}
             onClick={() => void showSourceInPdf()}><Crosshair size={12} /> Show in PDF</button>}
@@ -1663,7 +1549,7 @@ export function LatexManuscript({
           }}>Keep my version</button>
         </div>}
         {syncError && <div className="latex-save-error" role="status"><span>{syncError}</span></div>}
-        {editorEngine === 'codemirror' && (references.error || references.index?.warnings.length) ?
+        {references.error || references.index?.warnings.length ?
           <div className="latex-reference-warning" role="status">References: {references.error || references.index?.warnings.join(' ')}</div> : null}
 
         {saveError && (
@@ -1712,7 +1598,7 @@ export function LatexManuscript({
         ) : (
           <div className="latex-editor-stage">
             <div className={`latex-editor-shell ${loading ? 'loading' : ''}`}>
-            {editorEngine === 'codemirror' ? <Suspense fallback={<div className="latex-editor-loading">Loading LaTeX editor…</div>}>
+            <Suspense fallback={<div className="latex-editor-loading">Loading LaTeX editor…</div>}>
               <CodeMirrorLatexEditor
                 path={`panepilot-latex/${project.id}/${path}`}
                 value={draft} savedValue={savedContent} readOnly={loading || busyInlineEditId != null} references={references.index}
@@ -1728,35 +1614,7 @@ export function LatexManuscript({
                 }}
                 openGraphic={(target) => onOpenFile({ path: target, line: null, column: null })}
               />
-            </Suspense> : <Editor
-              path={`panepilot-latex/${project.id}/${path}`}
-              savedValue={savedContent}
-              language="latex"
-              theme="panepilot-latex"
-              value={draft}
-              onChange={(value) => {
-                editVersionRef.current++
-                currentSourceRef.current.draft = value ?? ''
-                setDraft(value ?? '')
-              }}
-              onMount={(editor) => handleMount(editor)}
-              options={{
-                readOnly: loading || busyInlineEditId != null,
-                minimap: { enabled: false },
-                fontFamily: '"SFMono-Regular", "Cascadia Code", monospace',
-                fontSize: 12,
-                lineHeight: 20,
-                padding: { top: 17, bottom: 17 },
-                renderLineHighlight: 'line',
-                scrollBeyondLastLine: false,
-                smoothScrolling: true,
-                wordWrap: 'on',
-                folding: true,
-                glyphMargin: true,
-                lineNumbersMinChars: 3,
-                stickyScroll: { enabled: true }
-              }}
-            />}
+            </Suspense>
             {inlineEdit && (
               <div
                 className={`latex-inline-edit ${

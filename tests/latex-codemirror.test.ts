@@ -3,20 +3,10 @@ import { EditorState } from '@codemirror/state'
 import { CompletionContext } from '@codemirror/autocomplete'
 import { ensureSyntaxTree, foldable } from '@codemirror/language'
 import { latexCodeMirrorCompletions, latexCodeMirrorLanguage, latexEnvironmentFolding } from '../src/renderer/src/lib/latexCodeMirrorLanguage'
-import { loadLatexEditorEngine } from '../src/renderer/src/lib/latexEditorAdapter'
 
 const state = (doc: string) => EditorState.create({ doc, extensions: [latexCodeMirrorLanguage, latexEnvironmentFolding] })
 
-describe('LaTeX CodeMirror preview', () => {
-  it('is opt-in per project and tolerates damaged preferences', () => {
-    const storage = { getItem: () => '{"paper":"codemirror","other":"classic"}' }
-    expect(loadLatexEditorEngine('paper', storage)).toBe('codemirror')
-    expect(loadLatexEditorEngine('other', storage)).toBe('classic')
-    expect(loadLatexEditorEngine('new', storage)).toBe('classic')
-    expect(loadLatexEditorEngine('paper', { getItem: () => 'null' })).toBe('classic')
-    expect(loadLatexEditorEngine('paper', { getItem: () => '{broken' })).toBe('classic')
-  })
-
+describe('LaTeX CodeMirror editor', () => {
   it('keeps escaped percent literal while unescaped percent still starts a comment', () => {
     for (const doc of [String.raw`Text \% still text % actual comment`, String.raw`Text \\\% still text % actual comment`]) {
       const comments: Array<{ from: number; to: number }> = []

@@ -75,7 +75,7 @@ const theme = EditorView.theme({
 }, { dark: true })
 
 /** The visible editor is CodeMirror; the shared Monaco *text model* retains the
- * existing ownership, guards, tracked ranges and undo stack during this trial.
+ * draft ownership, guards, tracked ranges and undo stack across panes.
  * Edits are applied as ranges rather than whole-document replacements per key. */
 export function CodeMirrorLatexEditor(props: Props) {
   return <CodeMirrorDocument key={props.path} {...props} />
@@ -114,7 +114,7 @@ function CodeMirrorDocument(props: Props) {
     let mathRequest = 0
     let mathPending = false
     const listeners = {
-      selection: new Set<() => void>(), model: new Set<() => void>(),
+      selection: new Set<() => void>(),
       scroll: new Set<() => void>(), layout: new Set<() => void>()
     }
     const pendingEvents = new Set<keyof typeof listeners>()
@@ -269,9 +269,15 @@ function CodeMirrorDocument(props: Props) {
           if (!className?.startsWith('latex-')) continue
           const from = offset(range.getStartPosition())
           const to = offset(range.getEndPosition())
+          const line = view.state.doc.lineAt(from).from
+          // Carry proof notes and change explanations over as plain text only.
+          const hover = options.hoverMessage
+          const attributes = hover && 'value' in hover ? { title: hover.value } : undefined
+          const stripe = options.linesDecorationsClassName
+          if (stripe) ranges.push(Decoration.line({ class: stripe }).range(line))
           if (options.isWholeLine) {
-            ranges.push(Decoration.line({ class: className }).range(view.state.doc.lineAt(from).from))
-          } else if (to > from) ranges.push(Decoration.mark({ class: className }).range(from, to))
+            ranges.push(Decoration.line({ class: className, attributes }).range(line))
+          } else if (to > from) ranges.push(Decoration.mark({ class: className, attributes }).range(from, to))
         }
         for (const zone of zones.values()) {
           const line = Math.max(0, Math.min(view.state.doc.lines, zone.afterLineNumber))
@@ -283,7 +289,6 @@ function CodeMirrorDocument(props: Props) {
     }
 
     const handle: LatexEditorHandle = {
-      kind: 'codemirror',
       getModel: () => model,
       getSelection: () => monaco.Selection.fromPositions(position(view.state.selection.main.anchor), position(view.state.selection.main.head)),
       setSelection: (range) => {
@@ -330,7 +335,6 @@ function CodeMirrorDocument(props: Props) {
         refreshDecorations()
       },
       onDidChangeCursorSelection: (listener) => subscribe('selection', listener),
-      onDidChangeModel: (listener) => subscribe('model', listener),
       onDidScrollChange: (listener) => subscribe('scroll', listener),
       onDidLayoutChange: (listener) => subscribe('layout', listener),
       addAction: (action) => { actions.set(action.id, action); return { dispose() { actions.delete(action.id) } } }

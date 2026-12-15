@@ -92,19 +92,15 @@ saved on this PanePilot client. Removing a link deletes nothing else. Archiving 
 LaTeX project hides its shortcut until the project is restored; permanently removing
 either project removes the link.
 
-## LaTeX editor preview
+## LaTeX editor
 
-In **Manuscript**, use the editor selector beside the file name to choose
-**LaTeX editor · Preview**. **Classic editor** remains the default and is always
-available. The choice is remembered for that project on this PanePilot client;
-it does not modify project files or change another computer's preference.
-
-The preview uses CodeMirror 6 with TeX highlighting, command completion, linked
+**Manuscript** opens directly in CodeMirror 6 for every local and SSH project.
+It includes TeX highlighting, command completion, linked
 environment snippets, environment folding, bracket matching, and search.
 Reference suggestions include project `\label` entries. Citation suggestions come
 from project `.bib` files and `\bibitem` entries, with title, author, year, and file
 metadata. Multiple citation keys and optional citation arguments are supported.
-The visible preview refreshes its bounded project index in the background every
+The visible manuscript refreshes its bounded project index in the background every
 30 seconds; it keeps the last result if a read fails and reports partial scans.
 Hidden folders and symlinks are excluded, and references outside the project are
 not indexed. Current-file label and `\bibitem` suggestions also use your live draft.
@@ -137,14 +133,44 @@ The existing Document Map, section chats, PDF tab, image hover previews, and
 scrolling margin comments remain available. Select source text and choose **Edit**
 to request an AI replacement. You can keep typing elsewhere while it runs; the
 **Edits** history retains the instruction, original, replacement, and rollback.
-Always-on autosave and external-change conflict protection use the same local/SSH
-file operations as Classic. Switching editors first saves the current draft;
-an unresolved save or running inline edit prevents the switch.
+Autosave runs after a 700 ms pause. When an external change conflicts with your
+draft, choose **Load disk version** or **Keep my version**. Opening a TeX file
+in **Files** still uses its own Monaco editor and manual save workflow.
 
-This is an editor-only prototype, not an embedded Overleaf service. It uses
+The editor uses
 MIT-licensed CodeMirror packages and PanePilot's own integration, without copying
 Overleaf's application or grammar. No Overleaf account or server is required.
 AI edits continue to use your existing agent setup.
+
+### LaTeX shortcuts on Mac
+
+Press **⌘/**, release it, then press **M** for Manuscript, **P** for PDF Preview,
+**A** for Actions, **N** for Notes, **F** for Files, **C** for LLM Chats, **H** for
+Activity or **S** to swap split panes. Holding Control and tapping **?** three
+times also toggles this guide. Only the focused pane responds.
+
+| Keys | Action |
+| --- | --- |
+| ⌘1–9 | Select a writing chat. In Files, select the numbered file row instead. |
+| ⌘⇧[ / ⌘⇧] or Ctrl Page Up / Page Down | Previous / next writing chat |
+| ⌘⇧M | Preview math at the cursor |
+| Ctrl Space or ⌥I | Request completions after a command or inside a supported argument |
+| ↑ / ↓, Return | Choose and accept a suggestion |
+| Tab / ⇧Tab | Move between snippet fields, otherwise indent / outdent |
+| ⌘F, ⌘G, ⌘⇧G | Find and replace, next match, previous match |
+| ⌘⌥G | Go to line |
+| ⌘⌥[ / ⌘⌥] | Fold / unfold an environment |
+| Ctrl ⌥[ / Ctrl ⌥] | Fold / unfold all |
+| ⌥↑ / ⌥↓, add ⇧ to copy | Move or duplicate lines |
+| ⌘[ / ⌘] | Outdent / indent |
+| ⌘Z / ⌘⇧Z | Undo / redo |
+| ⇧F10 | Open editor actions. With text selected, choose **Edit Selection with AI** or **Add Comment to Selection**. |
+| ⌘Return or Ctrl Return | Submit a writing-chat message, inline edit instruction or comment |
+| Esc | Dismiss the current prompt, menu, search or math preview |
+
+In the source itself **⌘Return** inserts a blank line. **Recompile** is a
+button in PDF Preview, not a keyboard shortcut. **⌘/** is reserved for
+PanePilot’s shortcut guide rather than toggling TeX comments.
 
 ## LaTeX compiler
 

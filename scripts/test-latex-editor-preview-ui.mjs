@@ -50,11 +50,6 @@ if (!process.versions.electron) {
       throw Error(`LaTeX editor fixture did not settle: ${condition}`)
     }
     const click = (selector, text) => evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(node=>node.textContent.trim()===${JSON.stringify(text)}).click()`)
-    const engine = async (value) => {
-      await evaluate(`const select=document.querySelector('.latex-editor-engine');select.value=${JSON.stringify(value)};select.dispatchEvent(new Event('change',{bubbles:true}))`)
-      await wait(value === 'codemirror' ? '!!document.querySelector(".cm-content")' : '!!document.querySelector(".monaco-editor textarea")')
-      await delay(80)
-    }
     const instruction = async () => {
       await evaluate(`window.fixture.select('This sentence is too long.')`)
       await wait('!!document.querySelector(".latex-inline-chip")')
@@ -65,9 +60,9 @@ if (!process.versions.electron) {
     }
     try {
       await window.loadFile(join(temp, 'dist/index.html'))
-      await wait('!!document.querySelector(".monaco-editor textarea")')
+      await wait('!!document.querySelector(".latex-manuscript .cm-content")')
+      assert.equal(await evaluate('!!document.querySelector(".latex-editor-engine, .monaco-editor")'), false)
       await evaluate(`Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});window.confirm=()=>true;document.dispatchEvent(new Event('visibilitychange'))`)
-      await engine('codemirror')
       await wait('window.fixture.text().includes("This sentence is too long.")')
       await evaluate(`window.fixture.select(${JSON.stringify(String.raw`f(x) = \frac{x^2}{1+x}`)})`)
       assert.equal(await evaluate(`window.fixture.previewMath()`), true, 'The math preview shortcut is handled by the editor')
@@ -91,7 +86,7 @@ if (!process.versions.electron) {
       await evaluate('window.fixture.closeCompletion()')
       await evaluate('window.originalEditor=window.fixture.view().dom')
       await instruction()
-      assert.equal(await evaluate('document.querySelector(".latex-editor-engine").disabled'), true)
+      assert.equal(await evaluate('window.fixture.view().state.readOnly'), false, 'A pending inline edit leaves the manuscript writable')
       await evaluate(`window.fixture.insert(0,${JSON.stringify('Unrelated typing before the selection.\n')})`)
       assert.ok(await evaluate('window.fixture.text().includes("Unrelated typing")'), 'Typing remains available during the delayed edit')
       await evaluate(`window.fixture.finish('A concise sentence.')`)
@@ -126,6 +121,7 @@ if (!process.versions.electron) {
       await click('.latex-comment-submit', 'Add comment')
       await wait('!!document.querySelector(".latex-comment-card") && !!document.querySelector(".cm-content .latex-comment-selection")')
       assert.ok(await evaluate('document.querySelector(".latex-comment-card").textContent.includes("Check the argument here")'))
+      assert.equal(await evaluate('document.querySelector(".cm-line.latex-comment-gutter .latex-comment-selection")?.title'), 'Comment: Check the argument here')
       const noteTop = await evaluate('parseFloat(document.querySelector(".latex-comment-card").style.top)')
       await evaluate('window.fixture.view().scrollDOM.scrollTop+=20')
       await delay(100)
@@ -144,20 +140,17 @@ if (!process.versions.electron) {
       assert.equal(await evaluate('window.fixture.view().dom===window.originalEditor'), true)
       assert.ok(Math.abs(await evaluate('window.fixture.view().scrollDOM.scrollTop') - scroll) < 3, 'Capability switches preserve the mounted reader position')
 
-      await engine('classic')
-      const classicMemory = await evaluate('({memory:window.fixture.memory(),top:window.fixture.classic().getScrollTop(),height:window.fixture.classic().getScrollHeight(),layout:window.fixture.classic().getLayoutInfo().height})')
-      await engine('codemirror')
-      assert.ok(await evaluate('window.fixture.text().includes("New thought before rollback.")'))
-      await delay(100)
-      assert.equal(await evaluate('window.fixture.view().state.selection.main.from'), 5, 'Switching editor engines restores the cursor')
-      const restoredScroll = await evaluate('window.fixture.view().scrollDOM.scrollTop')
-      assert.ok(Math.abs(restoredScroll - scroll) < 5, `Switching editor engines restores the reading position: expected ${scroll}, actual ${restoredScroll}, Classic memory ${JSON.stringify(classicMemory)}`)
       await evaluate('window.fixture.remount()')
-      await wait('!!document.querySelector(".cm-content")')
-      assert.equal(await evaluate('document.querySelector(".latex-editor-engine").value'), 'codemirror', 'Editor choice survives workspace remount')
+      await wait('!!document.querySelector(".cm-content") && window.fixture.view().dom!==window.originalEditor')
+      assert.ok(await evaluate('window.fixture.text().includes("New thought before rollback.")'))
       await delay(100)
       assert.equal(await evaluate('window.fixture.view().state.selection.main.from'), 5, 'Workspace remount restores the cursor')
       assert.ok(Math.abs(await evaluate('window.fixture.view().scrollDOM.scrollTop') - scroll) < 5, 'Workspace remount restores the reading position')
+
+      await evaluate('document.querySelector(".fixture-workspace").style.width="550px"')
+      await wait('getComputedStyle(document.querySelector(".latex-comments-toggle")).fontSize==="0px"')
+      assert.ok(await evaluate('const bar=document.querySelector(".latex-source-toolbar");bar.scrollWidth<=bar.clientWidth'), 'Narrow toolbar fits its pane')
+      await evaluate('document.querySelector(".fixture-workspace").style.width=""')
 
       await evaluate(`window.fixture.project('remote')`)
       await wait('window.fixture.currentProject()==="remote" && !!document.querySelector(".cm-content")')
@@ -186,7 +179,7 @@ if (!process.versions.electron) {
         await delay(200)
         await writeFile(process.env.PANEPILOT_LATEX_EDITOR_SCREENSHOT, (await window.webContents.capturePage()).toPNG())
       }
-      console.log('LaTeX editor preview passed: safe math/MathML with bundled fonts, project citations/labels, source-navigation request, selection/AI replacement/rollback, concurrent and overlapping typing, autosave, undo, proof notes, external refresh, view retention, Classic fallback and shared document ownership. AI replies, reference index and file IPC are synthetic; no real agents or remote machines were invoked.')
+      console.log('LaTeX editor passed: safe math/MathML with bundled fonts, project citations/labels, source-navigation request, selection/AI replacement/rollback, concurrent and overlapping typing, autosave, undo, proof notes, external refresh, view retention, and shared document ownership. AI replies, reference index and file IPC are synthetic; no real agents or remote machines were invoked.')
       app.exit(0)
     } catch (error) { console.error(error); console.error(errors); app.exit(1) }
   })
@@ -212,12 +205,11 @@ import{startCompletion,closeCompletion,currentCompletions}from'@codemirror/autoc
 import{LatexManuscript}from'../src/renderer/src/components/LatexManuscript';
 import{CodeMirrorLatexEditor}from'../src/renderer/src/components/CodeMirrorLatexEditor';
 import{monaco}from'../src/renderer/src/lib/monaco';
-import{loadLatexManuscriptView}from'../src/renderer/src/lib/latexViewMemory';
 const initial=${JSON.stringify(source)};const sources=new Map();let job=null,projectId='local',patch=()=>{},sharedPatch=()=>{},histories=[],comments=[],pdfRequest=null;
 const saved=()=>sources.get(projectId)??initial;
 const position=(source,line,column)=>source.split('\\n').slice(0,line-1).reduce((sum,line)=>sum+line.length+1,0)+column-1;
 const view=()=>EditorView.findFromDOM(document.querySelector('.cm-editor'));
-window.fixture={view,text:()=>view().state.doc.toString(),saved,pending:()=>job,currentProject:()=>projectId,memory:()=>loadLatexManuscriptView(projectId),classic:()=>monaco.editor.getEditors()[0],
+window.fixture={view,text:()=>view().state.doc.toString(),saved,pending:()=>job,currentProject:()=>projectId,
  pdfRequest:()=>pdfRequest,
  previewMath(){view().focus();const event=new KeyboardEvent('keydown',{key:'M',code:'KeyM',keyCode:77,metaKey:true,shiftKey:true,bubbles:true,cancelable:true});view().contentDOM.dispatchEvent(event);return event.defaultPrevented},
  formula(text){const at=view().state.doc.length;view().dispatch({changes:{from:at,insert:'\\n$'+text+'$'},selection:{anchor:at+3}});this.previewMath()},
@@ -229,7 +221,7 @@ window.fixture={view,text:()=>view().state.doc.toString(),saved,pending:()=>job,
  replaceSelection(text){const selection=view().state.selection.main;view().dispatch({changes:{from:selection.from,to:selection.to,insert:text},selection:{anchor:selection.from+text.length}})},
  finish(replacement){const request=job;job=null;const original=sources.get(request.project)??initial;const at=position(original,request.selection.startLine,request.selection.startColumn);const end=position(original,request.selection.endLine,request.selection.endColumn);const edit={id:'edit-'+Date.now(),projectId:request.project,path:'main.tex',terminalSessionId:'fake-runner',instruction:request.instruction,originalText:request.selection.text,replacementText:replacement,modelOutput:'Applied the concise revision.',prefixContext:original.slice(0,at),suffixContext:original.slice(end),startLine:request.selection.startLine,endLine:request.selection.endLine,startColumn:request.selection.startColumn,endColumn:request.selection.endColumn,status:'applied',error:null,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),rolledBackAt:null};sources.set(request.project,original.slice(0,at)+replacement+original.slice(end));histories=[edit,...histories];patch({histories:[...histories]});request.resolve(edit)},
  externalChange(){sources.set(projectId,saved()+'External source revision.');window.dispatchEvent(new Event('focus'))},
- visibility(visible){patch({visible})},remount(){patch({nonce:Date.now()})},project(id){projectId=id;histories=[];comments=[];localStorage.setItem('panepilot.latex-editor-by-project',JSON.stringify({[id]:'codemirror'}));patch({project:id,shared:false,visible:true,histories:[]})},
+ visibility(visible){patch({visible})},remount(){patch({nonce:Date.now()})},project(id){projectId=id;histories=[];comments=[];patch({project:id,shared:false,visible:true,histories:[]})},
  shared(){patch({shared:true})},secondPane(){sharedPatch({second:true})},closeFirstPane(){sharedPatch({first:false})},
  sharedType(value){const view=EditorView.findFromDOM(document.querySelector('.shared-panes .cm-editor'));view.dispatch({changes:{from:0,to:view.state.doc.length,insert:value}})},
  sharedTexts(){return Array.from(document.querySelectorAll('.shared-panes .cm-editor'),node=>EditorView.findFromDOM(node).state.doc.toString())},

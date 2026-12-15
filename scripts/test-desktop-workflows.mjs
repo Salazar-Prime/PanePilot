@@ -434,7 +434,8 @@ async function runFixture() {
     await typeEditor('.file-editor-shell .monaco-editor', 'UNSAVED_FILES_DRAFT ')
     await waitFor('document.querySelector(".file-editor-shell .view-lines")?.textContent.includes("UNSAVED_FILES_DRAFT")', 'Files draft typed')
     await clickText('.project-row .sidebar-row-main', 'Workflow manuscript')
-    await waitFor('!!document.querySelector(".latex-project-workspace .monaco-editor textarea")', 'real LaTeX source from main-process scan')
+    await waitFor('!!document.querySelector(".latex-manuscript .cm-content")', 'LaTeX CodeMirror loads under production CSP')
+    assert.equal(await evaluate('!!document.querySelector(".latex-manuscript .monaco-editor, .latex-editor-engine")'), false)
     await evaluate(`document.querySelector('button[aria-label="More toolbar actions"]').click()`)
     await clickText('.top-overflow-menu button', 'Project settings')
     await waitFor('!!document.querySelector("select[aria-describedby=latex-compiler-help]")', 'LaTeX compiler setting')
@@ -465,22 +466,37 @@ async function runFixture() {
     assert.equal(await evaluate('!!document.querySelector(".latex-autosave-toggle")'), false, 'Autosave is unconditional; no option is exposed.')
     const manuscriptPath = join(temp, 'projects/manuscript/main.tex')
     const originalSource = await readFile(manuscriptPath, 'utf8')
-    await withEditor('.latex-project-workspace .monaco-editor', 'editor.setPosition({lineNumber:4,column:3});window.fixtureSourceNode=editor.getDomNode();')
+    const withManuscript = (code) => evaluate(`(() => {
+      const container=document.querySelector('.latex-manuscript .cm-editor');
+      let host=container,fiber;
+      while(host&&!fiber){const key=Object.keys(host).find(key=>key.startsWith('__reactFiber'));if(key)fiber=host[key];else host=host.parentElement;}
+      const pending=[fiber],seen=new Set();
+      while(pending.length){
+        const current=pending.pop();if(!current||seen.has(current))continue;seen.add(current);
+        for(let hook=current.memoizedState;hook&&typeof hook==='object';hook=hook.next){
+          const view=hook.memoizedState?.current?.view;
+          if(view?.dom===container){${code};return;}
+        }
+        if(current.child)pending.push(current.child);if(current.sibling)pending.push(current.sibling);if(current.return)pending.push(current.return);
+      }
+      throw new Error('The manuscript editor instance is unavailable.');
+    })()`)
+    const typeManuscript = text => withManuscript(`view.dispatch({changes:{from:0,insert:${JSON.stringify(text)}}})`)
+    await withManuscript('view.dispatch({selection:{anchor:view.state.doc.line(4).from+2}});window.fixtureSourceNode=view.dom')
     await writeFile(manuscriptPath, '% BACKEND_SOURCE_UPDATED\n' + originalSource)
-    await waitFor('document.querySelector(".latex-project-workspace .view-lines")?.textContent.includes("BACKEND_SOURCE_UPDATED")', 'external source refreshes the real Monaco model without a manual reload')
-    assert.deepEqual(await withEditor('.latex-project-workspace .monaco-editor', 'return editor.getPosition()'), { lineNumber: 4, column: 3 }, 'Background refresh preserves the cursor.')
-    assert.ok(await withEditor('.latex-project-workspace .monaco-editor', 'return editor.getDomNode()===window.fixtureSourceNode'), 'Background refresh retains the same editor instance.')
-    await withEditor('.latex-project-workspace .monaco-editor', 'editor.setPosition({lineNumber:1,column:1});')
+    await waitFor('document.querySelector(".latex-manuscript .cm-content")?.textContent.includes("BACKEND_SOURCE_UPDATED")', 'external source refreshes the manuscript without a manual reload')
+    assert.deepEqual(await withManuscript('const pos=view.state.selection.main.head; const line=view.state.doc.lineAt(pos); return [line.number,pos-line.from+1]'), [4, 3], 'Background refresh preserves the cursor.')
+    assert.ok(await withManuscript('return view.dom===window.fixtureSourceNode'), 'Background refresh retains the same editor instance.')
     steps.push('External source changes appear automatically in the actual LaTeX editor through the guarded source IPC.')
-    await typeEditor('.latex-project-workspace .monaco-editor', '% UNSAVED_LATEX_DRAFT\n')
-    await waitFor('document.querySelector(".latex-project-workspace .view-lines")?.textContent.includes("UNSAVED_LATEX_DRAFT")', 'LaTeX draft typed')
+    await typeManuscript('% UNSAVED_LATEX_DRAFT\n')
+    await waitFor('document.querySelector(".latex-manuscript .cm-content")?.textContent.includes("UNSAVED_LATEX_DRAFT")', 'LaTeX draft typed')
     for (let attempt = 0; attempt < 200 && !(await readFile(manuscriptPath, 'utf8')).includes('UNSAVED_LATEX_DRAFT'); attempt++) await delay(40)
     assert.ok((await readFile(manuscriptPath, 'utf8')).includes('UNSAVED_LATEX_DRAFT'), 'Legacy autosave:false does not disable source persistence.')
     const savedSource = await readFile(manuscriptPath, 'utf8')
-    await typeEditor('.latex-project-workspace .monaco-editor', '% LOCAL_CONFLICT_DRAFT\n')
+    await typeManuscript('% LOCAL_CONFLICT_DRAFT\n')
     await writeFile(manuscriptPath, '% EXTERNAL_CONFLICT_VERSION\n' + savedSource)
     await waitFor('!!document.querySelector(".latex-source-conflict")', 'overlapping backend edit stops autosave with a conflict')
-    assert.ok(await evaluate('document.querySelector(".latex-project-workspace .view-lines")?.textContent.includes("LOCAL_CONFLICT_DRAFT")'), 'Conflict preserves the live editor draft.')
+    assert.ok(await evaluate('document.querySelector(".latex-manuscript .cm-content")?.textContent.includes("LOCAL_CONFLICT_DRAFT")'), 'Conflict preserves the live editor draft.')
     assert.ok((await readFile(manuscriptPath, 'utf8')).includes('EXTERNAL_CONFLICT_VERSION'), 'Conflict preserves the external disk version.')
     assert.equal((await readFile(manuscriptPath, 'utf8')).includes('LOCAL_CONFLICT_DRAFT'), false)
     await evaluate('void(window.confirm=()=>true)')
@@ -488,12 +504,12 @@ async function runFixture() {
     await waitFor('!document.querySelector(".latex-source-conflict")', 'explicit conflict resolution settles')
     assert.ok((await readFile(manuscriptPath, 'utf8')).includes('LOCAL_CONFLICT_DRAFT'))
     const resolvedSource = await readFile(manuscriptPath, 'utf8')
-    await typeEditor('.latex-project-workspace .monaco-editor', '% DISCARD_LOCAL_VERSION\n')
+    await typeManuscript('% DISCARD_LOCAL_VERSION\n')
     await writeFile(manuscriptPath, '% LOAD_DISK_VERSION\n' + resolvedSource)
     await waitFor('!!document.querySelector(".latex-source-conflict")', 'second overlapping change is detected independently')
     await clickText('.latex-source-conflict button', 'Load disk version')
-    await waitFor('!document.querySelector(".latex-source-conflict") && document.querySelector(".latex-project-workspace .view-lines")?.textContent.includes("LOAD_DISK_VERSION")', 'explicit disk version loads into the editor')
-    assert.equal(await evaluate('document.querySelector(".latex-project-workspace .view-lines")?.textContent.includes("DISCARD_LOCAL_VERSION")'), false)
+    await waitFor('!document.querySelector(".latex-source-conflict") && document.querySelector(".latex-manuscript .cm-content")?.textContent.includes("LOAD_DISK_VERSION")', 'explicit disk version loads into the editor')
+    assert.equal(await evaluate('document.querySelector(".latex-manuscript .cm-content")?.textContent.includes("DISCARD_LOCAL_VERSION")'), false)
     steps.push('Always-on autosave ignores a legacy off preference; overlapping external edits preserve both versions until explicit guarded resolution.')
     await clickText('.workspace-tabs button', 'PDF Preview')
     await waitFor('Array.from(document.querySelectorAll("[data-pdf-page] canvas")).some(c=>c.width>100&&c.height>100)', 'real PDF source read and PDF.js worker render')
@@ -508,45 +524,28 @@ async function runFixture() {
     assert.equal(ipcCounts['latex:read-source'], hiddenSourceReads, 'The hidden Manuscript does not poll while PDF Preview is active.')
     assert.equal(ipcCounts['latex:get-pdf-snapshot'], pdfReads, 'Source sync does not replace or recompile the PDF.')
     await clickText('.workspace-tabs button', 'Manuscript')
-    await waitFor('document.querySelector(".latex-project-workspace .view-lines")?.textContent.includes("WHILE_MANUSCRIPT_HIDDEN")', 'returning to Manuscript promptly refreshes the external source')
-    await waitFor('document.querySelector(".latex-project-workspace .view-lines")?.textContent.includes("UNSAVED_LATEX_DRAFT")', 'LaTeX draft survives PDF capability switch')
+    await waitFor('document.querySelector(".latex-manuscript .cm-content")?.textContent.includes("WHILE_MANUSCRIPT_HIDDEN")', 'returning to Manuscript promptly refreshes the external source')
+    await waitFor('document.querySelector(".latex-manuscript .cm-content")?.textContent.includes("UNSAVED_LATEX_DRAFT")', 'LaTeX draft survives PDF capability switch')
     await clickText('.project-row .sidebar-row-main', 'Workflow terminal')
     await clickText('.workspace-tabs button', 'Files')
     await waitFor('document.querySelector(".file-editor-shell .view-lines")?.textContent.includes("UNSAVED_FILES_DRAFT")', 'Files draft survives project switch')
     await clickText('.project-row .sidebar-row-main', 'Workflow manuscript')
-    await waitFor('document.querySelector(".latex-project-workspace .view-lines")?.textContent.includes("UNSAVED_LATEX_DRAFT")', 'LaTeX draft survives project switch')
+    await waitFor('document.querySelector(".latex-manuscript .cm-content")?.textContent.includes("UNSAVED_LATEX_DRAFT")', 'LaTeX draft survives project switch')
     assert.equal((await readFile(join(temp, 'projects/terminal/draft.txt'), 'utf8')).includes('UNSAVED_FILES_DRAFT'), false)
     assert.equal((await readFile(manuscriptPath, 'utf8')).includes('UNSAVED_LATEX_DRAFT'), true)
-    steps.push('Real Monaco drafts survive capability/project switches; Files remains unsaved while LaTeX is automatically persisted.')
-    assert.equal(await evaluate('document.querySelector(".latex-editor-engine").value'), 'classic', 'The preview never replaces Classic by default.')
-    await evaluate(`(() => {const choice=document.querySelector('.latex-editor-engine');choice.value='codemirror';choice.dispatchEvent(new Event('change',{bubbles:true}));})()`)
-    await waitFor('!!document.querySelector(".latex-manuscript .cm-content")', 'Bundled CodeMirror preview loads under production CSP')
-    await evaluate(`(() => {
-      const container=document.querySelector('.latex-manuscript .cm-editor');
-      let host=container,fiber;
-      while(host&&!fiber){const key=Object.keys(host).find(key=>key.startsWith('__reactFiber'));if(key)fiber=host[key];else host=host.parentElement;}
-      const pending=[fiber],seen=new Set();
-      while(pending.length){
-        const current=pending.pop();if(!current||seen.has(current))continue;seen.add(current);
-        for(let hook=current.memoizedState;hook&&typeof hook==='object';hook=hook.next){
-          const view=hook.memoizedState?.current?.view;
-          if(view?.dom===container){window.fixtureCodeMirrorView=view;view.dispatch({changes:{from:0,insert:'% CODEMIRROR_SAVED\\n'}});return;}
-        }
-        if(current.child)pending.push(current.child);if(current.sibling)pending.push(current.sibling);if(current.return)pending.push(current.return);
-      }
-      throw new Error('The preview editor instance is unavailable.');
-    })()`)
+    steps.push('Drafts survive capability/project switches; Files remains unsaved while LaTeX is automatically persisted.')
+    await typeManuscript('% CODEMIRROR_SAVED\n')
     await waitFor('document.querySelector(".latex-manuscript .cm-content").textContent.includes("CODEMIRROR_SAVED")', 'Real CodeMirror view accepts the draft')
     for (let attempt = 0; attempt < 200 && !(await readFile(manuscriptPath, 'utf8')).includes('CODEMIRROR_SAVED'); attempt++) await delay(40)
-    assert.ok((await readFile(manuscriptPath, 'utf8')).includes('CODEMIRROR_SAVED'), 'Preview autosaves through production source IPC.')
+    assert.ok((await readFile(manuscriptPath, 'utf8')).includes('CODEMIRROR_SAVED'), 'CodeMirror autosaves through production source IPC.')
     await evaluate('window.fixtureCodeMirrorNode=document.querySelector(".latex-manuscript .cm-editor")')
     await writeFile(manuscriptPath, '% CODEMIRROR_EXTERNAL_REFRESH\n' + await readFile(manuscriptPath, 'utf8'))
-    await waitFor('document.querySelector(".latex-manuscript .cm-content").textContent.includes("CODEMIRROR_EXTERNAL_REFRESH")', 'Preview adopts clean backend changes')
+    await waitFor('document.querySelector(".latex-manuscript .cm-content").textContent.includes("CODEMIRROR_EXTERNAL_REFRESH")', 'CodeMirror adopts clean backend changes')
     const referenceIndex = await api(`latex.referenceIndex(${JSON.stringify(latex.id)})`)
     assert.ok(referenceIndex.citations.some(item=>item.key==='workflow2026' && item.title==='Workflow bibliography'))
-    await evaluate(`(() => {const view=window.fixtureCodeMirrorView;const at=view.state.doc.toString().indexOf('E=mc^2');view.dispatch({selection:{anchor:at+2}});view.focus();view.contentDOM.dispatchEvent(new KeyboardEvent('keydown',{key:'M',code:'KeyM',keyCode:77,metaKey:true,shiftKey:true,bubbles:true,cancelable:true}));})()`)
+    await withManuscript(`const at=view.state.doc.toString().indexOf('E=mc^2');view.dispatch({selection:{anchor:at+2}});view.focus();view.contentDOM.dispatchEvent(new KeyboardEvent('keydown',{key:'M',code:'KeyM',keyCode:77,metaKey:true,shiftKey:true,bubbles:true,cancelable:true}));`)
     await waitFor('!!document.querySelector(".latex-math-preview .katex")', 'Bundled math module and styles render under production CSP')
-    await evaluate(`window.fixtureCodeMirrorView.contentDOM.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`)
+    await withManuscript(`view.contentDOM.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))`)
     await waitFor('!document.querySelector(".latex-math-preview")', 'Math preview dismisses with Escape')
     await clickText('.latex-show-in-pdf', 'Show in PDF')
     await waitFor('document.querySelector(".latex-pdf-inline-error")?.textContent.includes("Recompile")', 'Source navigation requests a compile when the snapshot has no SyncTeX data')
@@ -557,12 +556,10 @@ async function runFixture() {
     steps.push('Project-wide bibliography indexing crosses real IPC; lazy math/MathML renders under production CSP; Show in PDF routes to the persistent viewer, explains missing SyncTeX and rejects a Files-scoped snapshot.')
     await clickText('.workspace-tabs button', 'PDF Preview')
     await clickText('.workspace-tabs button', 'Manuscript')
-    assert.equal(await evaluate('document.querySelector(".latex-manuscript .cm-editor")===window.fixtureCodeMirrorNode'), true, 'PDF switching keeps the preview mounted.')
-    await evaluate(`(() => {const choice=document.querySelector('.latex-editor-engine');choice.value='classic';choice.dispatchEvent(new Event('change',{bubbles:true}));})()`)
-    await waitFor('document.querySelector(".latex-manuscript .view-lines")?.textContent.includes("CODEMIRROR_EXTERNAL_REFRESH")', 'Classic fallback retains the preview source')
-    steps.push('Opt-in CodeMirror loads its bundled chunk under production CSP, autosaves via real source IPC, adopts external changes, survives PDF switching and returns to Classic without losing text.')
-    await withEditor('.latex-project-workspace .monaco-editor', 'editor.setPosition({lineNumber:1,column:1});')
-    await typeEditor('.latex-project-workspace .monaco-editor', '% FLUSH_ON_PROJECT_SWITCH\n')
+    assert.equal(await evaluate('document.querySelector(".latex-manuscript .cm-editor")===window.fixtureCodeMirrorNode'), true, 'PDF switching keeps the editor mounted.')
+    await waitFor('document.querySelector(".latex-manuscript .cm-content")?.textContent.includes("CODEMIRROR_EXTERNAL_REFRESH")', 'PDF switching retains the source')
+    steps.push('CodeMirror loads under production CSP, autosaves via real source IPC, adopts external changes, and survives PDF switching.')
+    await typeManuscript('% FLUSH_ON_PROJECT_SWITCH\n')
     await clickText('.project-row .sidebar-row-main', 'Workflow terminal')
     for (let attempt = 0; attempt < 200 && !(await readFile(manuscriptPath, 'utf8')).includes('FLUSH_ON_PROJECT_SWITCH'); attempt++) await delay(40)
     assert.ok((await readFile(manuscriptPath, 'utf8')).includes('FLUSH_ON_PROJECT_SWITCH'), 'Leaving before the debounce still flushes the pending source draft.')

@@ -5122,20 +5122,6 @@ select:focus-visible {
   line-height: 1.5;
 }
 
-.latex-editor-engine {
-  max-width: 180px;
-  min-width: 85px;
-  margin-left: auto;
-  padding: 4px 7px;
-  color: #a6afc5;
-  background: #11151e;
-  border: 1px solid #2b3242;
-  border-radius: 6px;
-  font: inherit;
-  font-size: 10px;
-}
-.latex-editor-engine:focus-visible { outline: 2px solid #9aa9ff; outline-offset: 2px; }
-.latex-editor-engine:disabled { opacity: .5; }
 .latex-codemirror-editor { height: 100%; width: 100%; min-width: 0; overflow: hidden; }
 .latex-codemirror-graphic { display: grid; gap: 6px; padding: 10px; max-width: 320px; }
 .latex-codemirror-graphic img { max-width: 290px; max-height: 220px; object-fit: contain; cursor: pointer; }
@@ -5149,16 +5135,6 @@ select:focus-visible {
 .latex-math-formula code { display: block; white-space: pre-wrap; margin-top: 8px; font-size: 10px; color: #929bac; }
 .latex-reference-warning { flex: 0 0 auto; padding: 6px 12px; font-size: 10px; color: #bbae91; background: #181712; }
 .latex-show-in-pdf { flex-shrink: 0; display: flex; align-items: center; gap: 5px; }
-.latex-source-pane { container-type: inline-size; }
-@container (max-width: 600px) {
-  .latex-source-toolbar .latex-show-in-pdf { font-size: 0; gap: 0; width: 27px; padding: 0; justify-content: center; }
-  .latex-editor-engine { max-width: 115px; }
-}
-@container (max-width: 420px) {
-  .latex-source-toolbar { gap: 4px; padding-inline: 6px; }
-  .latex-editor-engine { min-width: 65px; max-width: 90px; }
-  .latex-source-toolbar .latex-layout-button, .latex-source-toolbar .latex-inline-chat-button { font-size: 0; gap: 0; width: 27px; padding: 0; justify-content: center; }
-}
 
 .project-glyph.latex {
   color: #8ad4bd;
@@ -5499,6 +5475,7 @@ select:focus-visible {
 }
 
 .latex-source-pane {
+  container-type: inline-size;
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -5629,6 +5606,15 @@ select:focus-visible {
   background: #1a2033;
 }
 
+/* Keep the narrow-pane rules after the shared button dimensions. */
+@container (max-width: 600px) {
+  .latex-source-toolbar .latex-show-in-pdf { font-size: 0; gap: 0; width: 27px; padding: 0; justify-content: center; }
+}
+@container (max-width: 420px) {
+  .latex-source-toolbar { gap: 4px; padding-inline: 6px; }
+  .latex-source-toolbar .latex-layout-button, .latex-source-toolbar .latex-inline-chat-button { font-size: 0; gap: 0; width: 27px; padding: 0; justify-content: center; }
+}
+
 .latex-inline-chat-button:hover,
 .latex-inline-chat-button[aria-expanded="true"] {
   color: #e4e8ff;
@@ -5732,18 +5718,6 @@ select:focus-visible {
 
 .latex-editor-shell.loading {
   opacity: 0.55;
-}
-
-.latex-editor-shell .monaco-hover .hover-contents img {
-  display: block;
-  width: auto;
-  max-width: min(360px, 68vw);
-  max-height: 240px;
-  margin: 2px 0 7px;
-  object-fit: contain;
-  border: 1px solid #4d402c;
-  background: #090b0f;
-  box-shadow: 0 8px 24px #0009;
 }
 
 .latex-inline-edit {
@@ -6016,8 +5990,7 @@ select:focus-visible {
 }
 
 .latex-comment-gutter {
-  border-left: 2px solid #c99a52;
-  margin-left: 3px;
+  box-shadow: inset 2px 0 #c99a52;
 }
 
 .latex-comment-margin {
@@ -6591,13 +6564,11 @@ select:focus-visible {
 }
 
 .latex-change-gutter-added {
-  border-left: 3px solid #55c899;
-  margin-left: 3px;
+  box-shadow: inset 3px 0 #55c899;
 }
 
 .latex-change-gutter-modified {
-  border-left: 3px solid #9a8cf3;
-  margin-left: 3px;
+  box-shadow: inset 3px 0 #9a8cf3;
 }
 
 .latex-deleted-zone {

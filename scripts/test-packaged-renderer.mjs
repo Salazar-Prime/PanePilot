@@ -116,7 +116,7 @@ if (!process.versions.electron) {
       }
       await waitFor(workerFor('editor.worker'), 'real Monaco editor worker replies')
       await clickText('.project-row .sidebar-row-main', 'Smoke manuscript')
-      await waitFor('!!document.querySelector(".latex-project-workspace .monaco-editor")', 'LaTeX Monaco mounted')
+      await waitFor('!!document.querySelector(".latex-manuscript .cm-content")', 'LaTeX CodeMirror mounted')
       await clickText('.workspace-tabs button', 'PDF Preview')
       await waitFor(workerFor('pdf.worker'), 'real PDF.js worker replies')
       await waitFor('Array.from(document.querySelectorAll("[data-pdf-page] canvas")).some(c=>c.width > 100 && c.height > 100)', 'PDF.js canvas rendered')
@@ -185,7 +185,7 @@ function preload() {
       git:{status:async()=>({isRepository:false,root:null,originUrl:null,branch:null,detached:false,head:null,upstream:null,ahead:0,behind:0,stashCount:0,clean:true,changes:[],message:null})},
       files:{list:async()=>entries,preview:async(_,path)=>preview(path),open:async(_,path)=>({kind:'file',path,directoryPath:'.',entries,preview:preview(path)}),search:empty},
       googleDrive:{status:async()=>({available:false,connected:false,remoteName:null,folderPath:null,folderUrl:null,destination:null})},
-      latex:{readSource:async(_,path,knownRevision)=>({path,revision:'packaged-smoke-source',content:knownRevision==='packaged-smoke-source'?null:contents[path]??''}),saveSource:async(_,path,content)=>{contents[path]=content;return{saved:true,file:{path,revision:'packaged-smoke-source',content}}},getWorkspace:async()=>({details,sections:[],contextAvailable:true}),listComments:empty,listInlineEdits:empty,sourceRevision:async()=>'fixed',getPdf:async()=>({path:'main.pdf',size:pdf.length*3/4,modifiedAt:'2026-01-01T00:00:00.000Z',dataBase64:pdf}),getPdfSnapshot:async()=>({snapshotId:'packaged-smoke-pdf',path:'main.pdf',size:pdf.length*3/4,modifiedAt:'2026-01-01T00:00:00.000Z',dataBase64:pdf}),readPdfSnapshot:async()=>({snapshotId:'packaged-smoke-pdf',path:'main.pdf',size:pdf.length*3/4,modifiedAt:'2026-01-01T00:00:00.000Z',dataBase64:pdf}),acceptPdfSnapshot:async()=>{},releasePdfSnapshot:async()=>{}},
+      latex:{referenceIndex:async()=>({citations:[],labels:[],files:1,truncated:false,warnings:[]}),readSource:async(_,path,knownRevision)=>({path,revision:'packaged-smoke-source',content:knownRevision==='packaged-smoke-source'?null:contents[path]??''}),saveSource:async(_,path,content)=>{contents[path]=content;return{saved:true,file:{path,revision:'packaged-smoke-source',content}}},getWorkspace:async()=>({details,sections:[],contextAvailable:true}),listComments:empty,listInlineEdits:empty,sourceRevision:async()=>'fixed',getPdf:async()=>({path:'main.pdf',size:pdf.length*3/4,modifiedAt:'2026-01-01T00:00:00.000Z',dataBase64:pdf}),getPdfSnapshot:async()=>({snapshotId:'packaged-smoke-pdf',path:'main.pdf',size:pdf.length*3/4,modifiedAt:'2026-01-01T00:00:00.000Z',dataBase64:pdf}),readPdfSnapshot:async()=>({snapshotId:'packaged-smoke-pdf',path:'main.pdf',size:pdf.length*3/4,modifiedAt:'2026-01-01T00:00:00.000Z',dataBase64:pdf}),acceptPdfSnapshot:async()=>{},releasePdfSnapshot:async()=>{}},
       workspaceHistory:{setSwitcherOpen:noop},system:{setZoomFactor:noop},portForwards:{onChanged:unsubscribe},terminalDrops:{onProgress:unsubscribe,list:empty}
     });`
 }
