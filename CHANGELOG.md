@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.22.0 — 2026-12-15
+
+This release introduces a redesigned LaTeX writing workspace and a separate SSH
+file browser.
+
+- Manuscript now opens directly in CodeMirror for every local and SSH project.
+  The Classic editor and preview selector are removed; old editor preferences
+  are ignored. Save shortcuts apply only to the active LaTeX source editor.
+- Choose Quiet Desk, Proof Split, Focus, or Review. Chat, Comments, and Edits
+  share a resizable inspector; Review pairs source markers with comments and
+  inline edits. Proof Split reuses the displayed PDF beside the source without
+  compiling or silently loading a newer PDF.
+- Open **Explore remote files…** from an SSH device menu or Command-K to browse,
+  preview highlighted source, Markdown, images, and PDFs, and download files in
+  a separate window. This read-only browser can access folders outside the
+  project that the SSH account can read; project Files remains project-bounded.
+  Python 3 and batch-mode SSH authentication are required. Command-K's remote-file
+  action targets the focused SSH project.
+
+The v0.22.0 desktop build supports Apple silicon Macs on macOS 12 or newer. It is
+ad-hoc signed and not Apple-notarized. Signed Sparkle updates are available to
+PanePilot v0.16.0 and newer; installation and restart always require user action.
+
 ## 0.21.2 — 2026-12-10
 
 This patch improves local Files responsiveness and protects the app window from
