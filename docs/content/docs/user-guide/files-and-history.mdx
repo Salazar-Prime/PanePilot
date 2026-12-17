@@ -120,6 +120,26 @@ unfinished transfers and removes partial download files. The remote host is read
 there are no upload, rename, delete, or editing controls here. Python 3 and existing
 batch-mode SSH authentication are required; no new account or service is used.
 
+#### Open a protected folder with sudo
+
+Click the **shield** beside the remote path, or **Open with sudo** after a
+permission error. Confirm the host and absolute folder path, then enter the
+password that host's sudo prompt would ask for. PanePilot sends it over the
+selected SSH connection for authentication and does not save it. The host needs
+`/usr/bin/sudo` and `/usr/bin/python3`, and its sudo policy must permit running
+the browser helper without a terminal. No passwordless sudo setup is needed.
+
+The amber shield means read-only elevation is on for that folder and its
+descendants. The filesystem root cannot be unlocked, and the elevated browser
+does not follow symlinks. Click the shield again to lock. Leaving the folder,
+closing or reloading the window, a disconnect, or five minutes without elevated
+reads also locks access. In-progress elevated reads and downloads are cancelled;
+files you already downloaded remain on this Mac.
+
+You can preview or download protected files, but not write to the remote host.
+Elevated Markdown previews don't fetch external images. Download an elevated
+PDF to print it. The normal Files tab and SSH terminals are unaffected.
+
 ## LLM Chats
 
 The LLM Chats tab indexes provider-owned archives read-only. Local projects use:

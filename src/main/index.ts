@@ -252,6 +252,8 @@ function registerIpc(): void {
     return remoteBrowsers.open(connection, project)
   })
   ipcMain.handle('remote-browser:context', event => remoteBrowsers.context(event))
+  ipcMain.handle('remote-browser:unlock-sudo', (event, path, password) => remoteBrowsers.unlockSudo(event, path, password))
+  ipcMain.handle('remote-browser:lock-sudo', event => remoteBrowsers.lockSudo(event))
   ipcMain.handle('remote-browser:list', (event, path, hidden) => remoteBrowsers.list(event, path, hidden))
   ipcMain.handle('remote-browser:preview', (event, path) => remoteBrowsers.preview(event, path))
   ipcMain.handle('remote-browser:pdf', (event, path, refresh = false) => remoteBrowsers.pdf(event, path, refresh))

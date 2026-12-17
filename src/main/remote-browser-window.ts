@@ -6,10 +6,21 @@ import type { RemoteBrowserContext, RemoteBrowserDownload } from '../shared/remo
 import { listRemoteBrowserFiles, previewRemoteBrowserFile, remoteBrowserPath } from './remote-browser-files'
 import { downloadRemoteFile } from './remote-file-service'
 import { PdfSnapshotStore } from './pdf-snapshot-store'
-import { readProjectPdf } from './pdf-file-service'
+import { readProjectPdf, validatePdfPath } from './pdf-file-service'
+import { SudoBrowserTransport } from './remote-browser-sudo-transport'
 import { printLatexPdf } from './pdf-printer'
 import { normalizeOptionalWebUrl } from './latex-paths'
 import { isAppDocumentUrl, isTrustedIpcSender, type AppDocument } from './window-security'
+
+const SUDO_IDLE_MS = 5 * 60_000
+type SudoScope = {
+  root: string
+  owner: number
+  controller: AbortController
+  transport?: SudoBrowserTransport
+  active: number
+  timer?: ReturnType<typeof setTimeout>
+}
 
 type BrowserState = {
   window: BrowserWindow
@@ -22,6 +33,7 @@ type BrowserState = {
   downloads: RemoteBrowserDownload[]
   transfers: Map<string, AbortController>
   choosingDestination: boolean
+  sudo?: SudoScope
 }
 
 /** Separate windows have read/download authority for one main-process-selected SSH host. */
@@ -66,11 +78,10 @@ export class RemoteBrowserWindows {
     this.states.set(contentsId, state)
     const cleanup = (): void => {
       state.controller.abort()
+      this.revokeSudo(state, false)
       for (const cancel of state.transfers.values()) cancel.abort()
       for (const start of [...state.pending]) start()
-      const disposal = this.snapshots.disposeOwner(state.owner)
-      this.disposals.add(disposal)
-      void disposal.catch(() => {}).finally(() => this.disposals.delete(disposal))
+      this.disposeOwner(state.owner)
     }
     contents.on('will-navigate', (event) => {
       if (!isAppDocumentUrl(this.options.document, event.url)) event.preventDefault()
@@ -123,30 +134,146 @@ export class RemoteBrowserWindows {
 
   context(event: Electron.IpcMainInvokeEvent): RemoteBrowserContext { return this.state(event).context }
 
+  async unlockSudo(event: Electron.IpcMainInvokeEvent, rawRoot: unknown, password: unknown): Promise<string> {
+    const state = this.state(event)
+    const root = remoteBrowserPath(rawRoot).replace(/\/$/, '')
+    if (!root.startsWith('/')) throw new Error('Enter an absolute folder path below the filesystem root.')
+    if (typeof password !== 'string' || Buffer.byteLength(password) > 1024 || /[\0\r\n]/.test(password)) {
+      throw new Error('Enter a valid sudo password.')
+    }
+    if (state.sudo) throw new Error('Lock the current sudo session before unlocking another folder.')
+    const scope: SudoScope = { root, owner: ++this.ownerSequence, controller: new AbortController(), active: 0 }
+    state.sudo = scope
+    try {
+      const opening = SudoBrowserTransport.open(this.alias(state), root, password, scope.controller.signal, () => {
+        if (state.sudo === scope && scope.transport) this.revokeSudo(state)
+      })
+      password = undefined
+      const transport = await opening
+      if (scope.controller.signal.aborted || state.sudo !== scope) {
+        transport.close()
+        throw new Error('Sudo access was cancelled.')
+      }
+      scope.transport = transport
+      this.armSudoIdleTimer(state, scope)
+      this.notifySudo(state, root)
+      return root
+    } catch (error) {
+      if (state.sudo === scope) this.revokeSudo(state, false)
+      throw error
+    }
+  }
+
+  lockSudo(event: Electron.IpcMainInvokeEvent): void {
+    this.revokeSudo(this.state(event))
+  }
+
+  private notifySudo(state: BrowserState, root: string | null): void {
+    if (!state.window.isDestroyed() && !state.controller.signal.aborted) {
+      state.window.webContents.send('remote-browser:sudo-scope', root)
+    }
+  }
+
+  private disposeOwner(owner: number): void {
+    const disposal = this.snapshots.disposeOwner(owner)
+    this.disposals.add(disposal)
+    void disposal.catch(() => {}).finally(() => this.disposals.delete(disposal))
+  }
+
+  private revokeSudo(state: BrowserState, notify = true): void {
+    const scope = state.sudo
+    if (!scope) return
+    state.sudo = undefined
+    clearTimeout(scope.timer)
+    scope.controller.abort()
+    scope.transport?.close()
+    if (scope.transport) this.disposeOwner(scope.owner)
+    if (notify) this.notifySudo(state, null)
+  }
+
+  private armSudoIdleTimer(state: BrowserState, scope: SudoScope): void {
+    clearTimeout(scope.timer)
+    if (!scope.active && state.sudo === scope) {
+      scope.timer = setTimeout(() => this.revokeSudo(state), SUDO_IDLE_MS)
+      scope.timer.unref()
+    }
+  }
+
+  private sudoFor(state: BrowserState, path: string, leavingFolder = false): SudoScope | undefined {
+    const scope = state.sudo
+    if (!scope?.transport) return undefined
+    if (path === scope.root || path.startsWith(scope.root + '/')) return scope
+    if (!leavingFolder) throw new Error('This path is outside the unlocked folder.')
+    this.revokeSudo(state)
+    return undefined
+  }
+
+  private async withSudo<T>(state: BrowserState, scope: SudoScope, signal: AbortSignal,
+    operation: (transport: SudoBrowserTransport, signal: AbortSignal) => Promise<T>): Promise<T> {
+    const scopedSignal = AbortSignal.any([signal, scope.controller.signal])
+    if (!scope.transport || scopedSignal.aborted) throw new Error('Sudo access is locked.')
+    clearTimeout(scope.timer)
+    scope.active++
+    try {
+      const value = await operation(scope.transport, scopedSignal)
+      if (scopedSignal.aborted) throw new Error('Sudo access is locked.')
+      return value
+    } finally {
+      scope.active--
+      this.armSudoIdleTimer(state, scope)
+    }
+  }
+
   list(event: Electron.IpcMainInvokeEvent, path: unknown, hidden: unknown) {
     const state = this.state(event)
-    return this.read(state, signal => listRemoteBrowserFiles(this.alias(state), path, hidden, signal))
+    const target = remoteBrowserPath(path).replace(/\/$/, '') || '/'
+    if (typeof hidden !== 'boolean') throw new Error('Invalid hidden-files option.')
+    const scope = this.sudoFor(state, target, true)
+    return this.read(state, signal => scope
+      ? this.withSudo(state, scope, signal, (transport, scopedSignal) => transport.list(target, hidden, scopedSignal))
+      : listRemoteBrowserFiles(this.alias(state), target, hidden, signal))
   }
 
   preview(event: Electron.IpcMainInvokeEvent, path: unknown) {
     const state = this.state(event)
-    return this.read(state, signal => previewRemoteBrowserFile(this.alias(state), path, signal))
+    const target = remoteBrowserPath(path)
+    const scope = this.sudoFor(state, target)
+    return this.read(state, signal => scope
+      ? this.withSudo(state, scope, signal, (transport, scopedSignal) => transport.preview(target, scopedSignal))
+      : previewRemoteBrowserFile(this.alias(state), target, signal))
   }
 
   pdf(event: Electron.IpcMainInvokeEvent, rawPath: unknown, refresh: unknown) {
     const state = this.state(event)
     const path = remoteBrowserPath(rawPath)
     if (!path.startsWith('/') || typeof refresh !== 'boolean') throw new Error('Choose a PDF from the remote file list.')
+    validatePdfPath(path.slice(1))
+    const scope = this.sudoFor(state, path)
+    if (scope) return this.read(state, signal => this.withSudo(state, scope, signal, (transport, scopedSignal) =>
+      this.snapshots.acquire(scope.owner, path, async () => {
+        const { bytes, modifiedAt } = await transport.pdf(path, scopedSignal)
+        if (bytes.subarray(0, 5).toString() !== '%PDF-') throw new Error('This file is not a valid PDF.')
+        return { path, modifiedAt, size: bytes.length, dataBase64: bytes.toString('base64') }
+      }, refresh)))
     const owner = state.owner
     return this.read(state, signal => this.snapshots.acquire(owner, path, async () => ({
       ...await readProjectPdf('/', state.connection, path.slice(1), signal), path
     }), refresh))
   }
 
-  acceptPdf(event: Electron.IpcMainInvokeEvent, id: string) { return this.snapshots.accept(this.state(event).owner, id) }
-  releasePdf(event: Electron.IpcMainInvokeEvent, id: string) { return this.snapshots.release(this.state(event).owner, id, true) }
+  acceptPdf(event: Electron.IpcMainInvokeEvent, id: string) {
+    const state = this.state(event)
+    return this.snapshots.accept(state.sudo?.transport ? state.sudo.owner : state.owner, id)
+  }
+  async releasePdf(event: Electron.IpcMainInvokeEvent, id: string) {
+    const state = this.state(event)
+    await Promise.all([this.snapshots.release(state.owner, id, true),
+      ...(state.sudo ? [this.snapshots.release(state.sudo.owner, id, true)] : [])])
+  }
   async printPdf(event: Electron.IpcMainInvokeEvent, id: string) {
-    const document = await this.snapshots.read(this.state(event).owner, id)
+    const state = this.state(event)
+    if (state.sudo?.transport) throw new Error('Download the elevated PDF before printing it.')
+    const document = await this.snapshots.read(state.owner, id)
     await printLatexPdf(document)
   }
 
@@ -171,6 +298,7 @@ export class RemoteBrowserWindows {
     const state = this.state(event)
     const path = remoteBrowserPath(rawPath)
     if (!path.startsWith('/')) throw new Error('Choose a file from the remote file list.')
+    const scope = this.sudoFor(state, path)
     if (state.choosingDestination || state.transfers.size >= 2) throw new Error('Wait for a download to finish before starting another.')
     const signal = state.controller.signal
     state.choosingDestination = true
@@ -179,7 +307,7 @@ export class RemoteBrowserWindows {
       const result = await dialog.showSaveDialog(state.window, {
         title: 'Download remote file', defaultPath: join(state.context.downloadDirectory, basename(path))
       })
-      if (result.canceled || !result.filePath || signal.aborted) return
+      if (result.canceled || !result.filePath || signal.aborted || scope?.controller.signal.aborted) return
       destination = result.filePath
     } finally { state.choosingDestination = false }
     if ([...this.states.values()].some(other => other.downloads.some(item => item.state === 'downloading' && item.destination === destination))) {
@@ -196,12 +324,13 @@ export class RemoteBrowserWindows {
     this.notify(state)
     const transfer = (async () => {
       try {
-        await downloadRemoteFile(this.alias(state), '/', path, destination, {
-          signal: controller.signal, onProgress: bytes => { item.receivedBytes = bytes; this.notify(state) }
-        })
+        const onProgress = (bytes: number) => { item.receivedBytes = bytes; this.notify(state) }
+        if (scope) await this.withSudo(state, scope, controller.signal,
+          (transport, scopedSignal) => transport.download(path, destination, scopedSignal, onProgress))
+        else await downloadRemoteFile(this.alias(state), '/', path, destination, { signal: controller.signal, onProgress })
         item.state = 'complete'
       } catch (error) {
-        item.state = controller.signal.aborted ? 'cancelled' : 'error'
+        item.state = controller.signal.aborted || scope?.controller.signal.aborted ? 'cancelled' : 'error'
         if (item.state === 'error') item.error = error instanceof Error ? error.message : String(error)
       } finally { state.transfers.delete(item.id); this.notify(state) }
     })()

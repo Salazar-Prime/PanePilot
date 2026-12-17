@@ -47,6 +47,7 @@ if (!process.versions.electron) {
     if (process.env.PANEPILOT_COMPILER_SCREENSHOT && await access(join(temp, 'compiler-settings.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_COMPILER_SCREENSHOT, await readFile(join(temp, 'compiler-settings.png')))
     if (process.env.PANEPILOT_LINK_SCREENSHOT && await access(join(temp, 'project-links.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_LINK_SCREENSHOT, await readFile(join(temp, 'project-links.png')))
     if (process.env.PANEPILOT_REMOTE_BROWSER_SCREENSHOT && await access(join(temp, 'remote-browser.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_REMOTE_BROWSER_SCREENSHOT, await readFile(join(temp, 'remote-browser.png')))
+    if (process.env.PANEPILOT_REMOTE_SUDO_SCREENSHOT && await access(join(temp, 'remote-sudo.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_REMOTE_SUDO_SCREENSHOT, await readFile(join(temp, 'remote-sudo.png')))
     if (process.env.PANEPILOT_SOURCE_SCREENSHOT && await access(join(temp, 'source.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_SOURCE_SCREENSHOT, await readFile(join(temp, 'source.png')))
     if (process.env.PANEPILOT_LATEX_LAYOUTS && result.passed) {
       for (const mode of ['desk', 'proof', 'focus', 'review']) {
@@ -794,7 +795,28 @@ async function prepare(fixture, tmux) {
   const shell = '#!/bin/sh\nunset ENV BASH_ENV ZDOTDIR\ncase "$1" in\n  -lic|-lc|-c) shift; exec /bin/sh -c "$1" ;;\n  -l) exec /bin/sh ;;\n  *) exec /bin/sh "$@" ;;\nesac\n'
   await writeFile(join(bin, 'fixture-shell'), shell)
   await writeFile(join(bin, 'sh'), shell)
-  await writeFile(join(bin, 'ssh'), `#!${process.execPath}\nconst args=process.argv.slice(2);if(!args.includes('fixture-ssh'))process.exit(91);const command=args.at(-1);if(command==='printf panepilot-ok'){process.stdout.write('panepilot-ok');process.exit(0)}const encoded=command.match(/[A-Za-z0-9+/]{60,}={0,2}/)?.[0];if(!encoded){process.stderr.write('Fixture SSH has no tmux server');process.exit(1)}const script=Buffer.from(encoded,'base64').toString();let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>{const payload=JSON.parse(data);if(require(${JSON.stringify(join(root, 'scripts/fixtures/remote-browser-ssh.cjs'))}).respond(script,payload,${JSON.stringify(temp)}))return;if(payload.path!=='/fixture/remote')process.exit(92);if(script.includes('parentPath'))process.stdout.write(JSON.stringify({currentPath:'/fixture/remote',parentPath:'/fixture',entries:[{name:'child',path:'/fixture/remote/child',kind:'directory',size:null}]}));else if(script.includes('currentPath'))process.stdout.write(JSON.stringify({currentPath:'/fixture/remote'}));else process.exit(93)});\n`)
+  await writeFile(join(bin, 'ssh'), `#!${process.execPath}
+const args=process.argv.slice(2);
+if(!args.includes('fixture-ssh')) process.exit(91);
+const command=args.at(-1);
+const fixture=require(${JSON.stringify(join(root, 'scripts/fixtures/remote-browser-ssh.cjs'))});
+const directory=${JSON.stringify(temp)};
+if(fixture.respondSudo(command,directory)) return;
+if(command==='printf panepilot-ok'){process.stdout.write('panepilot-ok');process.exit(0)}
+const encoded=command.match(/[A-Za-z0-9+/]{60,}={0,2}/)?.[0];
+if(!encoded){process.stderr.write('Fixture SSH has no tmux server');process.exit(1)}
+const script=Buffer.from(encoded,'base64').toString();
+let data='';
+process.stdin.on('data',c=>data+=c);
+process.stdin.on('end',()=>{
+  const payload=JSON.parse(data);
+  if(fixture.respond(script,payload,directory)) return;
+  if(payload.path!=='/fixture/remote') process.exit(92);
+  if(script.includes('parentPath')) process.stdout.write(JSON.stringify({currentPath:'/fixture/remote',parentPath:'/fixture',entries:[{name:'child',path:'/fixture/remote/child',kind:'directory',size:null}]}));
+  else if(script.includes('currentPath')) process.stdout.write(JSON.stringify({currentPath:'/fixture/remote'}));
+  else process.exit(93);
+});
+`)
   await writeFile(join(bin, 'rclone'), '#!/bin/sh\n[ "$1" = listremotes ] && [ "$#" = 1 ] || exit 94\n')
   for (const name of ['tmux', 'fixture-shell', 'sh', 'ssh', 'rclone']) await chmod(join(bin, name), 0o700)
   await writeFile(join(terminalFolder, 'README.md'), '# WORKFLOW_MARKDOWN_OK\n\n![Fixture pixel](pixel.svg)\n')

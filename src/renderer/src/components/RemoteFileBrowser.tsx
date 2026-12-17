@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, File, FileCode2, FileImage, FileText, Folder, FolderOpen, Home, Loader2, RefreshCw, Search, Server, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, File, FileCode2, FileImage, FileText, Folder, FolderOpen, Home, Loader2, RefreshCw, Search, Server, Shield, ShieldCheck, X } from 'lucide-react'
 import type { FilePreview } from '@shared/types'
 import type { RemoteBrowserApi, RemoteBrowserContext, RemoteBrowserDownload, RemoteBrowserEntry, RemoteBrowserListing } from '@shared/remoteBrowser'
 import { fileLanguage } from '../lib/fileLanguage'
@@ -9,10 +9,21 @@ import { RemoteSource } from './RemoteSource'
 import '../remote-browser.css'
 
 const ROW_HEIGHT = 34
-const message = (error: unknown): string => error instanceof Error ? error.message : String(error)
+const message = (error: unknown): string =>
+  (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method 'remote-browser:[^']+': (?:Error: )?/, '')
 const bytes = (size: number): string => size < 1024 ? `${size} B` : size < 1024 ** 2 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1024 ** 2).toFixed(1)} MB`
 const isMarkdown = (path: string): boolean => /\.(md|markdown|mdown)$/i.test(path)
 const isPdf = (path: string): boolean => /\.pdf$/i.test(path)
+function insideSudoScope(path: string, root: string): boolean {
+  if (!path.startsWith('/')) return false
+  const parts: string[] = []
+  for (const part of path.split('/')) {
+    if (part === '..') parts.pop()
+    else if (part && part !== '.') parts.push(part)
+  }
+  const canonical = '/' + parts.join('/')
+  return canonical === root || canonical.startsWith(root + '/')
+}
 function FileGlyph({ entry }: { entry: Pick<RemoteBrowserEntry, 'name' | 'kind'> }) {
   const Icon = entry.kind === 'directory' ? Folder : /\.(png|jpe?g|svg|webp|gif|bmp|avif)$/i.test(entry.name) ? FileImage
     : isMarkdown(entry.name) || isPdf(entry.name) ? FileText : fileLanguage(entry.name) ? FileCode2 : File
@@ -22,6 +33,7 @@ function FileGlyph({ entry }: { entry: Pick<RemoteBrowserEntry, 'name' | 'kind'>
 /** The separate sandboxed window receives only this host-scoped bridge. */
 export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: RemoteBrowserApi }) {
   const [context, setContext] = useState<RemoteBrowserContext | null>(null)
+  const contextRef = useRef<RemoteBrowserContext | null>(null)
   const [listing, setListing] = useState<RemoteBrowserListing | null>(null)
   const [pathDraft, setPathDraft] = useState('')
   const [hidden, setHidden] = useState(false)
@@ -38,6 +50,19 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
   const [choosingDestination, setChoosingDestination] = useState(false)
   const [history, setHistory] = useState({ paths: [] as string[], index: -1 })
   const [split, setSplit] = useState(42)
+  const [sudoScope, setSudoScope] = useState<string | null>(null)
+  const [sudoPrompt, setSudoPrompt] = useState(false)
+  const [sudoTarget, setSudoTarget] = useState('')
+  const [sudoError, setSudoError] = useState('')
+  const [sudoBusy, setSudoBusy] = useState(false)
+  const passwordRef = useRef<HTMLInputElement>(null)
+  const sudoDialogRef = useRef<HTMLDialogElement>(null)
+  const sudoScopeRef = useRef<string | null>(null)
+  const navigatingOutside = useRef(false)
+  const failedDirectory = useRef('')
+  const sudoRequest = useRef(0)
+  const downloadRequest = useRef(0)
+  const currentPath = useRef('')
   const [scrollTop, setScrollTop] = useState(0)
   const [listHeight, setListHeight] = useState(500)
   const listRef = useRef<HTMLDivElement>(null)
@@ -50,12 +75,18 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
   hiddenRef.current = hidden
 
   const navigate = useCallback(async (path: string, historyIndex?: number, showHidden = hiddenRef.current) => {
+    const scope = sudoScopeRef.current
+    const outsideScope = scope && !insideSudoScope(path, scope)
+    navigatingOutside.current = Boolean(outsideScope)
+    if (outsideScope) { setListing(null); setSelection(null); setPreview(null); setPreviewError(''); setQuery(''); ++previewRequest.current }
     const version = ++navigation.current
     ++previewRequest.current
     setLoading(true); setError(''); setPreviewBusy(false)
     try {
       const result = await api.list(path, showHidden)
       if (!mounted.current || version !== navigation.current) return
+      failedDirectory.current = ''
+      currentPath.current = result.path
       setListing(result); setPathDraft(result.path); setSelection(null); setPreview(null); setPreviewError(''); setQuery('')
       setHistory(previous => {
         if (historyIndex !== undefined) return { ...previous, index: historyIndex }
@@ -65,8 +96,8 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
       })
       if (listRef.current) listRef.current.scrollTop = 0
       setScrollTop(0)
-    } catch (failure) { if (mounted.current && version === navigation.current) setError(message(failure)) }
-    finally { if (mounted.current && version === navigation.current) setLoading(false) }
+    } catch (failure) { if (mounted.current && version === navigation.current) { setError(message(failure)); failedDirectory.current = path } }
+    finally { if (mounted.current && version === navigation.current) { setLoading(false); navigatingOutside.current = false } }
   }, [api])
 
   useEffect(() => {
@@ -74,14 +105,34 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
     let cancelled = false
     let receivedEvent = false
     const stop = api.onDownloads(items => { receivedEvent = true; if (!cancelled) setDownloads(items) })
+    const stopSudo = api.onSudoScope(scope => {
+      sudoScopeRef.current = scope
+      setSudoScope(scope)
+      if (scope) return
+      ++sudoRequest.current
+      ++previewRequest.current
+      ++downloadRequest.current
+      setSudoBusy(false)
+      setSudoPrompt(false)
+      setListing(null)
+      setSelection(null)
+      setPreview(null)
+      setPreviewError('')
+      setPreviewBusy(false)
+      setAnchor(null)
+      setQuery('')
+      setError('')
+      if (!navigatingOutside.current) void navigate(currentPath.current || contextRef.current?.initialPath || '~')
+    })
     void api.downloads().then(items => { if (!cancelled && !receivedEvent) setDownloads(items) }).catch(() => {})
     void api.context().then(value => {
       if (cancelled) return
       setContext(value); setPathDraft(value.initialPath)
       void navigate(value.initialPath)
     }).catch(failure => { if (!cancelled) setError(message(failure)) })
-    return () => { cancelled = true; mounted.current = false; ++navigation.current; ++previewRequest.current; stop() }
+    return () => { cancelled = true; mounted.current = false; ++navigation.current; ++previewRequest.current; ++sudoRequest.current; if (passwordRef.current) passwordRef.current.value = ''; stop(); stopSudo() }
   }, [api, navigate])
+  contextRef.current = context
 
   const selectFile = useCallback(async (entry: RemoteBrowserEntry, fragment: string | null = null) => {
     const version = ++previewRequest.current
@@ -98,8 +149,9 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
 
   const download = useCallback(async (path: string) => {
     if (choosingDestination) return
+    const version = ++downloadRequest.current
     setChoosingDestination(true); setError('')
-    try { await api.download(path) } catch (failure) { if (mounted.current) setError(message(failure)) }
+    try { await api.download(path) } catch (failure) { if (mounted.current && version === downloadRequest.current) setError(message(failure)) }
     finally { if (mounted.current) setChoosingDestination(false) }
   }, [api, choosingDestination])
 
@@ -110,6 +162,38 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
   }), [api])
   const loadImage = useCallback((path: string) => api.preview('/' + path), [api])
   const openExternal = useCallback((url: string) => api.openExternal(url), [api])
+  const openSudoPrompt = useCallback((path: string) => {
+    setSudoTarget(path === '/' ? '' : path.replace(/\/$/, '')); setSudoError(''); setSudoPrompt(true)
+  }, [])
+  const submitSudo = useCallback((event: FormEvent) => {
+    event.preventDefault()
+    const password = passwordRef.current?.value ?? ''
+    if (sudoBusy || !password) return
+    if (!sudoTarget.startsWith('/') || sudoTarget === '/' || sudoTarget.includes('//') || sudoTarget.split('/').some(part => part === '.' || part === '..') || sudoTarget.endsWith('/')) { setSudoError('Enter an absolute folder path without “.”, “..”, repeated separators, or a trailing slash. The filesystem root cannot be elevated.'); return }
+    const request = ++sudoRequest.current
+    const pending = api.unlockSudo(sudoTarget, password)
+    if (passwordRef.current) passwordRef.current.value = ''
+    setSudoBusy(true)
+    setSudoError('')
+    void pending.then(folder => { if (request !== sudoRequest.current) return; sudoScopeRef.current = folder; setSudoScope(folder); setSudoPrompt(false); void navigate(folder) })
+      .catch(failure => {
+        if (request !== sudoRequest.current) return
+        setSudoError(message(failure))
+        requestAnimationFrame(() => passwordRef.current?.focus())
+      })
+      .finally(() => { if (request === sudoRequest.current) setSudoBusy(false) })
+  }, [api, navigate, sudoBusy, sudoTarget])
+  const closeSudoPrompt = useCallback(() => {
+    if (sudoBusy) { ++sudoRequest.current; void api.lockSudo().catch(() => {}); setSudoBusy(false) }
+    if (passwordRef.current) passwordRef.current.value = ''
+    setSudoPrompt(false); setSudoError('')
+  }, [api, sudoBusy])
+  useEffect(() => {
+    const dialog = sudoDialogRef.current
+    if (!dialog) return
+    if (sudoPrompt && !dialog.open) { dialog.showModal(); requestAnimationFrame(() => passwordRef.current?.focus()) }
+    else if (!sudoPrompt && dialog.open) dialog.close()
+  }, [sudoPrompt])
 
   const entries = useMemo(() => {
     const items: RemoteBrowserEntry[] = listing ? [
@@ -132,13 +216,13 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent): void => {
-      if (!(event.metaKey || event.ctrlKey)) return
+      if (sudoPrompt || !(event.metaKey || event.ctrlKey)) return
       if (event.key.toLowerCase() === 'l') { event.preventDefault(); pathRef.current?.focus(); pathRef.current?.select() }
       if (event.key.toLowerCase() === 'r') { event.preventDefault(); void navigate(listing?.path ?? context?.initialPath ?? '~') }
     }
     window.addEventListener('keydown', keydown)
     return () => window.removeEventListener('keydown', keydown)
-  }, [context, listing, navigate])
+  }, [context, listing, navigate, sudoPrompt])
 
   const selectedFile = selection?.kind === 'file' ? selection : null
   const activeDownloads = downloads.filter(item => item.state === 'downloading').length
@@ -158,10 +242,14 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
       <form onSubmit={event => { event.preventDefault(); void navigate(pathDraft) }}>
         <FolderOpen size={15} /><input ref={pathRef} aria-label="Remote path" value={pathDraft} spellCheck={false} onChange={event => setPathDraft(event.target.value)} />
         <button type="submit" title="Go to path" aria-label="Go to path"><ChevronRight size={16} /></button>
+        <button type="button" className={`rb-sudo-control ${sudoScope ? 'is-elevated' : ''}`} disabled={!context} title={sudoScope ? `Read-only sudo scope: ${sudoScope}. Click to lock.` : 'Open a folder with sudo (read-only, five-minute idle timeout)'} aria-label={sudoScope ? 'Lock sudo access' : 'Open folder with sudo'} onClick={() => sudoScope ? void api.lockSudo().catch(failure => setError(message(failure))) : openSudoPrompt(listing?.path ?? pathDraft)}>
+          {sudoScope ? <><ShieldCheck size={15} /><span>Elevated</span></> : <Shield size={15} />}
+        </button>
       </form>
       <button title="Refresh folder" aria-label="Refresh folder" onClick={() => void navigate(listing?.path ?? pathDraft)}><RefreshCw size={15} className={loading ? 'rb-spin' : ''} /></button>
     </nav>
-    {error && <div className="rb-error" role="alert"><span>{error}</span><button aria-label="Dismiss error" onClick={() => setError('')}><X size={14} /></button></div>}
+    {error && <div className="rb-error" role="alert"><span>{error}</span>{/permission denied|operation not permitted|eacces/i.test(error) && /^\//.test(failedDirectory.current) && !sudoScope && <button className="rb-error-action" onClick={() => openSudoPrompt(failedDirectory.current)}><Shield size={13} />Open with sudo</button>}<button aria-label="Dismiss error" onClick={() => setError('')}><X size={14} /></button></div>}
+    {sudoScope && <div className="rb-sudo-scope"><ShieldCheck size={13} /><span>Read-only elevated access</span><code title={sudoScope}>{sudoScope}</code><span>Locks after 5 minutes idle</span></div>}
     <div className="rb-workspace" ref={layoutRef} style={{ gridTemplateColumns: `${split}% 5px minmax(0,1fr)` }}>
       <section className="rb-explorer" aria-label="Remote files">
         <div className="rb-locations">
@@ -215,14 +303,14 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
         </div>
         <div className="rb-preview-content">
           {!selection || selection.kind === 'directory' ? <div className="rb-empty"><FileText size={34} /><h2>Look before you download.</h2><p>Preview Markdown, PDFs, images and text<br />right here on your remote host.</p>{selection?.kind === 'directory' && <button onClick={() => void navigate(selection.path)}>Open folder <ArrowRight size={14} /></button>}</div>
-            : isPdf(selection.name) && context ? <PdfPreview key={selection.path} projectId={`remote-browser:${context.connectionId}`} path={selection.path} kind="file" local={false} fileApi={pdfApi} />
+            : isPdf(selection.name) && context ? <PdfPreview key={selection.path} projectId={`remote-browser:${context.connectionId}`} path={selection.path} kind="file" local={false} fileApi={pdfApi} allowPrint={!sudoScope} />
             : previewBusy ? <div className="rb-empty"><Loader2 className="rb-spin" size={25} /><p>Reading preview…</p></div>
             : previewError ? <div className="rb-empty" role="alert"><p>{previewError}</p><button onClick={() => void selectFile(selection)}>Try again</button></div>
             : preview ? <>
               {preview.truncated && <div className="rb-notice">{preview.binary ? 'Image exceeds the 5 MB preview limit.' : 'Preview shows the first 1 MB.'} Download for the complete file.</div>}
               {preview.imageDataUrl ? <div className="rb-image"><img src={preview.imageDataUrl} alt={selection.name} /></div>
                 : preview.binary ? <div className="rb-empty"><File size={30} /><p>No preview for this file type.</p><button onClick={() => void download(selection.path)} disabled={choosingDestination || activeDownloads >= 2}><ArrowDownToLine size={14} />Download file</button></div>
-                : isMarkdown(selection.name) && !source ? <div className="rb-document"><MarkdownPreview projectId={null} path={selection.path.slice(1)} content={preview.content} anchor={anchor} loadImage={loadImage} openExternal={openExternal} onError={setError}
+                : isMarkdown(selection.name) && !source ? <div className="rb-document"><MarkdownPreview projectId={null} path={selection.path.slice(1)} content={preview.content} anchor={anchor} loadImage={loadImage} openExternal={openExternal} allowExternalImages={!sudoScope} onError={setError}
                   onOpenProjectPath={(path, fragment) => void selectFile({ path: '/' + path, name: path.split('/').pop()!, kind: 'file', size: null, symlink: false, modifiedAt: '' }, fragment)} /></div>
                   : <RemoteSource key={selection.path} content={preview.content} grammar={language?.grammar} />}
             </> : null}
@@ -239,5 +327,15 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
           : item.state === 'complete' ? <button onClick={() => void api.revealDownload(item.id).catch(failure => setError(message(failure)))}>Reveal</button> : <span />}
       </div>)}</div> : <div className="rb-no-transfers">No transfers yet. Previews don’t save files to your Downloads folder.</div>}
     </section>
+    <dialog ref={sudoDialogRef} className="rb-sudo-modal" aria-labelledby="rb-sudo-title" onCancel={event => { event.preventDefault(); closeSudoPrompt() }}>
+      <div className="rb-modal-icon"><Shield size={19} /></div><h2 id="rb-sudo-title">Open protected folder</h2>
+      <p className="rb-modal-host">{context?.connectionName ?? 'SSH host'}</p>
+      <p className="rb-modal-copy">Read-only access to one folder. PanePilot doesn’t save the password and locks access after five minutes idle.</p>
+      <form onSubmit={submitSudo}><label htmlFor="rb-sudo-path">Absolute folder</label><input id="rb-sudo-path" className="rb-modal-path" value={sudoTarget} onChange={event => setSudoTarget(event.target.value)} spellCheck={false} autoComplete="off" disabled={sudoBusy} required />
+        <label htmlFor="rb-sudo-password">Sudo password</label><input ref={passwordRef} id="rb-sudo-password" type="password" autoComplete="off" disabled={sudoBusy} />
+        {sudoError && <div className="rb-modal-error" role="alert">{sudoError}</div>}
+        <div className="rb-modal-actions"><button type="button" onClick={closeSudoPrompt}>Cancel</button><button type="submit" className="rb-sudo-submit" disabled={sudoBusy}>{sudoBusy ? <Loader2 size={14} className="rb-spin" /> : <ShieldCheck size={14} />}Open folder</button></div>
+      </form>
+    </dialog>
   </div>
 }

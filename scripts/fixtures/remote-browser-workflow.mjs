@@ -84,6 +84,7 @@ export async function remoteBrowserWorkflow({ api, evaluate, waitFor, clickText,
     assert.throws(() => registeredHandlers.get(channel)(childEvent), /own window/, `${channel} is main-only`)
   }
   assert.throws(() => registeredHandlers.get('remote-browser:context')(mainEvent), /own window/)
+  assert.throws(() => registeredHandlers.get('remote-browser:unlock-sudo')(mainEvent, '/fixture/protected', 'unused'), /own window/)
   assert.throws(() => registeredHandlers.get('remote-browser:context')({ ...childEvent, senderFrame: { url: browser.webContents.getURL() } }), /own window/)
 
   await choose('README.md')
@@ -173,7 +174,37 @@ export async function remoteBrowserWorkflow({ api, evaluate, waitFor, clickText,
     await run(`window.remoteBrowser.cancelDownload(${JSON.stringify(transfer.id)})`)
     await until('!!document.querySelector(".rb-transfer-cancelled")')
     assert.equal((await readdir(temp)).some(name => name.endsWith('.panepilot-download') || name === 'cancelled-download.txt'), false)
-    // Closing the child must also cancel active work without touching the main window.
+    await run(`{const input=document.querySelector('[aria-label="Remote path"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'/fixture/protected');input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[aria-label="Go to path"]').click()}`)
+    await until('!!document.querySelector(".rb-error-action")')
+    await run('document.querySelector(".rb-error-action").click()')
+    await until('document.querySelector(".rb-sudo-modal")?.open === true && document.activeElement?.type === "password"')
+    if (process.env.PANEPILOT_REMOTE_SUDO_SCREENSHOT) {
+      await writeFile(join(temp, 'remote-sudo.png'), (await browser.webContents.capturePage()).toPNG())
+    }
+    await run(`{const input=document.querySelector('.rb-sudo-modal input[type=password]');input.value='fixture-sudo-only';input.dispatchEvent(new Event('input',{bubbles:true}));input.form.requestSubmit()}`)
+    await until('document.querySelector(".rb-sudo-scope")?.textContent.includes("/fixture/protected") && !document.querySelector(".rb-sudo-modal[open]")')
+    await choose('protected.txt')
+    await until('document.querySelector(".rb-source")?.textContent==="ELEVATED_PREVIEW_OK"')
+    assert.match(await run(`window.remoteBrowser.preview('/fixture/protected-sibling/secret').then(()=>'', e=>e.message)`), /outside/)
+    const elevatedDestination = join(temp, 'sudo-downloaded.txt')
+    electron.dialog.showSaveDialog = async () => ({ canceled: false, filePath: elevatedDestination })
+    await run('document.querySelector(".rb-download-button").click()')
+    await until('document.querySelector(".rb-transfer-complete")?.textContent.includes("protected.txt")')
+    assert.equal(await readFile(elevatedDestination, 'utf8'), 'ELEVATED_DOWNLOAD_OK')
+    const elevatedPdf = await run(`window.remoteBrowser.getPdfSnapshot('/fixture/protected/paper.pdf')`)
+    assert.ok(elevatedPdf.dataBase64.startsWith('JVBERi0'))
+    await run('document.querySelector(\'[aria-label="Lock sudo access"]\').click()')
+    await until('!document.querySelector(".rb-sudo-scope") && !document.querySelector(".rb-source") && !document.querySelector(".rb-file-list")?.textContent.includes("protected.txt")')
+    assert.match(await run(`window.remoteBrowser.acceptPdfSnapshot(${JSON.stringify(elevatedPdf.snapshotId)}).then(()=>'', e=>e.message)`), /no longer open/)
+    assert.match(await run(`window.remoteBrowser.list('/fixture/protected',false).then(()=>'', e=>e.message)`), /permission denied/i)
+
+    // Returning to an ordinary folder revokes the previous helper even through
+    // direct IPC. Closing the child still cancels work without touching main.
+    await run(`window.remoteBrowser.unlockSudo('/fixture/protected','fixture-sudo-only')`)
+    await run(`window.remoteBrowser.list('/fixture/remote',false)`)
+    await until('!document.querySelector(".rb-sudo-scope")')
+    assert.match(await run(`window.remoteBrowser.list('/fixture/protected',false).then(()=>'', e=>e.message)`), /permission denied/i)
+    electron.dialog.showSaveDialog = async () => ({ canceled: false, filePath: slowDestination })
     await run(`window.remoteBrowser.download('/fixture/remote/slow.txt')`)
     await until('!!document.querySelector(".rb-transfer-downloading")')
     browser.destroy()

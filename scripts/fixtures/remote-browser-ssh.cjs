@@ -27,6 +27,9 @@ exports.respond = function respond(script, payload, fixtureRoot) {
   ])
   const json = value => process.stdout.write(JSON.stringify(value))
   if (script.includes('homePath') && script.includes('showHidden')) {
+    if (requested === '/fixture/protected') {
+      process.stderr.write('Permission denied.'); process.exitCode = 1; return true
+    }
     if (!['~', '/', '/fixture', '/fixture/remote', '/fixture/remote/child', '/fixture/remote/many'].includes(requested)) {
       process.stderr.write('Folder not found.'); process.exitCode = 1; return true
     }
@@ -63,4 +66,42 @@ exports.respond = function respond(script, payload, fixtureRoot) {
     return true
   }
   return false
+}
+
+// Simulate the wire protocol without evaluating the SSH command or invoking
+// sudo. Transport tests separately run the actual helper unprivileged.
+exports.respondSudo = function respondSudo(command, fixtureRoot) {
+  const prompt = command.match(/^exec \/usr\/bin\/sudo -k -S -p '(PANEPILOT_SUDO_[a-f0-9]+)' -- \/usr\/bin\/python3 /)?.[1]
+  if (!prompt) return false
+  const input = require('node:readline').createInterface({ input: process.stdin })
+  const send = value => process.stdout.write(JSON.stringify(value) + '\n')
+  const root = '/fixture/protected'
+  const date = '2026-12-17T12:00:00Z'
+  const files = ['protected.txt', 'paper.pdf']
+  let authenticated = false
+  let initialized = false
+  process.stderr.write(prompt)
+  input.on('line', line => {
+    if (!authenticated) {
+      if (line !== 'fixture-sudo-only') { process.stderr.write(prompt); input.close(); process.exit(1) }
+      authenticated = true
+      send({ ready: true })
+      return
+    }
+    const p = JSON.parse(line)
+    if (!initialized && p.op === 'init' && p.root === root) {
+      initialized = true
+      send({ ok: true })
+    } else if (initialized && p.op === 'list' && p.path === root) {
+      send({ ok: true, value: { path: root, parentPath: '/fixture', homePath: '~', truncated: false,
+        entries: files.map(name => ({ name, path: root + '/' + name, kind: 'file', size: 43, modifiedAt: date, symlink: false })) } })
+    } else if (initialized && p.op === 'preview' && p.path === root + '/protected.txt') {
+      send({ ok: true, value: { path: p.path, content: 'ELEVATED_PREVIEW_OK', binary: false, truncated: false, imageMimeType: null, imageDataUrl: null } })
+    } else if (initialized && ['pdf', 'download'].includes(p.op) && files.some(name => p.path === root + '/' + name)) {
+      const bytes = p.path.endsWith('.pdf') ? require('node:fs').readFileSync(require('node:path').join(fixtureRoot, 'projects/terminal/report.pdf')) : Buffer.from('ELEVATED_DOWNLOAD_OK')
+      send({ chunk: bytes.toString('base64') })
+      send({ ok: true, value: { modifiedAt: date } })
+    } else send({ error: 'Permission denied.' })
+  })
+  return true
 }

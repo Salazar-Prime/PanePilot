@@ -57,6 +57,7 @@ interface PdfPreviewProps {
   sourceRequest?: LatexSourceRequest | null
   onSourceRequestHandled?(id: number): void
   visible?: boolean
+  allowPrint?: boolean
 }
 
 interface LatexPdfPageProps {
@@ -239,7 +240,8 @@ export function PdfPreview({
   onSourceRequestHandled,
   visible = true,
   proof = false,
-  fileApi
+  fileApi,
+  allowPrint = true
 }: PdfPreviewProps) {
   const isFile = kind === 'file'
   const viewKey = isFile ? JSON.stringify(['files', projectId, expectedPath]) : projectId
@@ -865,7 +867,7 @@ export function PdfPreview({
               <FolderOpen size={14} />
             </button>
           )}
-          <button
+          {allowPrint && <button
             className="secondary-button latex-pdf-print-button"
             disabled={printing || compiling || loading}
             onClick={() => void printPdf()}
@@ -877,7 +879,7 @@ export function PdfPreview({
               <Printer size={14} />
             )}
             {printing ? 'Opening print dialog…' : 'Print'}
-          </button>
+          </button>}
         </div>
       </header>
       {syncing && <div className="latex-pdf-sync-status" role="status">Locating source in PDF…</div>}

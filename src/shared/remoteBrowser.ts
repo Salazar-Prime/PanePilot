@@ -27,6 +27,9 @@ export interface RemoteBrowserDownload {
 }
 export interface RemoteBrowserApi {
   context(): Promise<RemoteBrowserContext>
+  unlockSudo(path: string, password: string): Promise<string>
+  lockSudo(): Promise<void>
+  onSudoScope(listener: (scope: string | null) => void): () => void
   list(path: string, showHidden: boolean): Promise<RemoteBrowserListing>
   preview(path: string): Promise<FilePreview>
   getPdfSnapshot(path: string, refresh?: boolean): Promise<PdfSnapshot>
@@ -44,6 +47,7 @@ export interface RemoteBrowserApi {
 // Only these channels are available to the separate browser window. Its
 // preload never exposes project/terminal mutations or arbitrary IPC.
 export const REMOTE_BROWSER_CHANNELS = [
+  'remote-browser:unlock-sudo', 'remote-browser:lock-sudo',
   'remote-browser:context', 'remote-browser:list', 'remote-browser:preview',
   'remote-browser:pdf', 'remote-browser:accept-pdf', 'remote-browser:release-pdf',
   'remote-browser:print-pdf', 'remote-browser:download', 'remote-browser:cancel-download',

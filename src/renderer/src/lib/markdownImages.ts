@@ -49,7 +49,8 @@ function admittedRead(load: () => Promise<FilePreview>, signal: AbortSignal): Pr
 export function loadMarkdownImages(
   root: HTMLElement,
   path: string,
-  load: (path: string) => Promise<FilePreview>
+  load: (path: string) => Promise<FilePreview>,
+  allowExternalImages = true
 ): () => void {
   let active = true
   const controller = new AbortController()
@@ -87,7 +88,7 @@ export function loadMarkdownImages(
       continue
     }
     const target = resolveMarkdownTarget(path, source)
-    if (target.kind === 'external' && target.url.startsWith('https:')) {
+    if (target.kind === 'external' && allowExternalImages && target.url.startsWith('https:')) {
       image.src = target.url
       image.dataset.markdownImageStatus = 'loaded'
     } else if (target.kind !== 'project') {

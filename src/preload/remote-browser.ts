@@ -3,6 +3,13 @@ import type { RemoteBrowserApi, RemoteBrowserDownload } from '../shared/remoteBr
 
 const api: RemoteBrowserApi = {
   context: () => ipcRenderer.invoke('remote-browser:context'),
+  unlockSudo: (path, password) => ipcRenderer.invoke('remote-browser:unlock-sudo', path, password),
+  lockSudo: () => ipcRenderer.invoke('remote-browser:lock-sudo'),
+  onSudoScope: listener => {
+    const receive = (_event: Electron.IpcRendererEvent, scope: string | null) => listener(scope)
+    ipcRenderer.on('remote-browser:sudo-scope', receive)
+    return () => ipcRenderer.removeListener('remote-browser:sudo-scope', receive)
+  },
   list: (path, hidden) => ipcRenderer.invoke('remote-browser:list', path, hidden),
   preview: path => ipcRenderer.invoke('remote-browser:preview', path),
   getPdfSnapshot: (path, refresh = false) => ipcRenderer.invoke('remote-browser:pdf', path, refresh),

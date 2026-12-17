@@ -21,6 +21,7 @@ interface MarkdownPreviewProps {
   onError(message: string): void
   loadImage?(path: string): Promise<FilePreview>
   openExternal?(url: string): Promise<void>
+  allowExternalImages?: boolean
 }
 
 export function MarkdownPreview({
@@ -31,7 +32,8 @@ export function MarkdownPreview({
   onOpenProjectPath,
   onError,
   loadImage,
-  openExternal
+  openExternal,
+  allowExternalImages = true
 }: MarkdownPreviewProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const html = useMemo(() => {
@@ -81,9 +83,10 @@ export function MarkdownPreview({
     return loadMarkdownImages(root, path, (imagePath) =>
       loadImage ? loadImage(imagePath) : projectId
         ? window.projectConsole.files.preview(projectId, imagePath)
-        : Promise.reject(new Error('Relative images require a project folder.'))
+        : Promise.reject(new Error('Relative images require a project folder.')),
+      allowExternalImages
     )
-  }, [html, path, projectId, loadImage])
+  }, [html, path, projectId, loadImage, allowExternalImages])
 
   useEffect(() => {
     if (!anchor) return

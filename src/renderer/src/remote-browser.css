@@ -17,6 +17,28 @@
 .rb-navigation form > svg { color: var(--rb-muted); }
 .rb-navigation input { flex: 1; height: 32px; font-family: ui-monospace, monospace; font-size: 11px; }
 .rb-navigation button { padding: 7px; }
+.rb-navigation .rb-sudo-control { gap: 6px; min-width: 32px; border-color: #33394a; color: #aeb5c7; }
+.rb-navigation .rb-sudo-control.is-elevated { border-color: #b7893c; background: #392d19; color: #f0c46f; padding-inline: 10px; }
+.rb-sudo-control.is-elevated > svg { fill: #f0c46f26; }
+.rb-sudo-scope { display: flex; align-items: center; gap: 9px; min-height: 29px; padding: 0 18px; background: #2c2417; border-bottom: 1px solid #554324; color: #d2ad64; font-size: 10px; }
+.rb-sudo-scope code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #e4d6b5; font: 10px ui-monospace, monospace; }
+.rb-sudo-scope > span:last-child { margin-left: auto; white-space: nowrap; color: #b39b70; }
+.rb-error-action { margin-left: auto; border-color: #72502a !important; color: #f1c478 !important; white-space: nowrap; }
+.rb-sudo-modal { width: min(420px, calc(100% - 32px)); max-height: calc(100% - 32px); overflow: auto; margin: auto; padding: 26px; border: 1px solid #353b4b; border-radius: 12px; background: linear-gradient(150deg,#1a1f2a,#11141c 72%); box-shadow: 0 24px 80px #000a; color: #dce0eb; -webkit-app-region: no-drag; }
+.rb-sudo-modal::backdrop { background: #05070bd1; }
+.rb-modal-icon { display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 15px; border: 1px solid #72572c; border-radius: 10px; background: #382c1b; color: #e7bd69; }
+.rb-sudo-modal h2 { margin: 0 0 5px; font-size: 16px; font-weight: 600; letter-spacing: -.02em; }
+.rb-modal-host { margin: 0 0 12px; color: #929aad; font-size: 11px; }
+.rb-modal-path { display: block; padding: 10px 11px; overflow-wrap: anywhere; border: 1px solid #303746; border-radius: 6px; background: #0c0f15; color: #c5cde0; font: 11px/1.5 ui-monospace, monospace; }
+.rb-modal-copy { margin: 13px 0 18px; color: #a0a8b9; font-size: 11px; line-height: 1.65; }
+.rb-sudo-modal form { display: flex; flex-direction: column; gap: 8px; }
+.rb-sudo-modal label { color: #b5bdce; font-size: 11px; }
+.rb-sudo-modal input[type=password] { height: 36px; padding: 0 10px; border: 1px solid #394153; border-radius: 6px; background: #0b0e14; font-size: 13px; }
+.rb-sudo-modal input:not([type=password]) { height: 36px; padding: 0 10px; border: 1px solid #394153; border-radius: 6px; background: #0b0e14; font: 11px ui-monospace, monospace; }
+.rb-modal-error { padding: 8px 9px; border: 1px solid #633a3d; border-radius: 5px; background: #321d22; color: #ffc5cc; font-size: 11px; line-height: 1.5; }
+.rb-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.rb-modal-actions .rb-sudo-submit { border-color: #ae843e; background: #c99c4d; color: #17130c; font-weight: 600; }
+.rb-modal-actions .rb-sudo-submit:hover:not(:disabled) { background: #e0b866; color: #17130c; }
 .rb-error { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 7px 16px; background: #39242a; color: #ffc5cc; overflow-wrap: anywhere; }
 .rb-workspace { flex: 1; min-height: 0; display: grid; }
 .rb-explorer, .rb-preview { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
