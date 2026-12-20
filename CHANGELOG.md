@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.23.1 — 2026-12-20
+
+This patch makes it easier to clear notifications from the bottom status bar.
+
+- Clear an individual **Responses ready** or **Blocked** notification with its
+  checkmark, or use **Clear all** for the displayed category. Clearing does not
+  open a session, send terminal input, or start or stop its backend.
+- Failed acknowledgments remain visible for retry, and future alerts can still
+  appear. **Working** and **Needs input** cannot be cleared from these lists.
+- Keyboard focus moves to a neighboring session after clearing one notification
+  and returns to **Working** when the category becomes empty.
+
+The v0.23.1 desktop build supports Apple silicon Macs on macOS 12 or newer. It is
+ad-hoc signed and not Apple-notarized. Signed Sparkle updates are available to
+PanePilot v0.16.0 and newer; installation and restart always require user action.
+
 ## 0.23.0 — 2026-12-20
 
 This release adds optional, folder-scoped sudo access to protected files in the
