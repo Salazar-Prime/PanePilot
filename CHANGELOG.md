@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.23.0 — 2026-12-20
+
+This release adds optional, folder-scoped sudo access to protected files in the
+remote file browser.
+
+- Use the shield or **Open with sudo** to unlock one absolute folder and its
+  descendants for read-only listing, previews, and downloads. The filesystem root
+  and symlinks cannot be unlocked. Normal project Files and SSH terminals are unaffected.
+- Confirm the host and folder, then enter that host's sudo password. It is sent
+  over the selected SSH connection and is not saved. The host needs `/usr/bin/sudo`,
+  `/usr/bin/python3`, and a sudo policy that permits the helper without a terminal;
+  passwordless sudo setup is not required.
+- Lock manually with the shield, or let access lock when leaving the folder,
+  closing/reloading the window, disconnecting, or after five minutes without
+  elevated reads. Unfinished elevated reads and downloads are cancelled;
+  completed local downloads remain available.
+
+Elevated Markdown previews do not fetch external images. Download an elevated PDF
+before printing it.
+
+The v0.23.0 desktop build supports Apple silicon Macs on macOS 12 or newer. It is
+ad-hoc signed and not Apple-notarized. Signed Sparkle updates are available to
+PanePilot v0.16.0 and newer; installation and restart always require user action.
+
 ## 0.22.0 — 2026-12-15
 
 This release introduces a redesigned LaTeX writing workspace and a separate SSH
