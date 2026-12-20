@@ -56,7 +56,45 @@ if (!process.versions.electron) {
       await evaluate(`document.querySelector('[data-status-filter="working"]').click()`)
       await waitFor(`!!document.getElementById('status-session-menu')`)
       const reference = await evaluate(`(()=>{const el=document.getElementById('status-session-menu'),s=getComputedStyle(el);return {background:s.backgroundColor,border:s.borderColor,radius:s.borderRadius,shadow:s.boxShadow,header:getComputedStyle(el.querySelector('header')).padding}})()`)
-      await evaluate(`document.querySelector('.status-session-close').click();document.getElementById('editor').focus()`)
+      const menu = "document.getElementById('status-session-menu')"
+      const filter = id => `document.querySelector('[data-status-filter="${id}"]')`
+      const clear = "document.querySelector('.status-session-clear')"
+      const clearAll = "document.querySelector('.status-session-clear-all')"
+      assert.equal(await evaluate(`!!(${clear} || ${clearAll})`), false, 'Working cannot be cleared')
+      await evaluate(`${filter('needs-input')}.click()`)
+      await waitFor(`${menu}?.getAttribute('aria-label') === 'Needs input'`)
+      assert.equal(await evaluate(`!!(${clear} || ${clearAll})`), false, 'Questions cannot be dismissed')
+      await evaluate(`${filter('attention')}.click()`)
+      await waitFor(`!!${clearAll}`)
+      assert.deepEqual(await evaluate('window.cleared'), [], 'Opening a list does not acknowledge it')
+      if (process.env.PANEPILOT_STATUS_SCREENSHOT) {
+        await pause(220)
+        await writeFile(process.env.PANEPILOT_STATUS_SCREENSHOT, (await window.webContents.capturePage()).toPNG())
+      }
+      await evaluate(`${clear}.focus();${clear}.click()`)
+      await waitFor(`${filter('attention')}.textContent.trim() === '1 response ready'`)
+      assert.deepEqual(await evaluate('window.cleared'), ['ready'])
+      assert.equal(await evaluate('document.activeElement.dataset.statusSession'), 'remote-ready')
+      await evaluate('window.notifyAgain()')
+      await waitFor(`${filter('attention')}.textContent.trim() === '2 responses ready'`)
+      await evaluate(`${clearAll}.click()`)
+      await waitFor(`!${menu} && !${filter('attention')}`)
+      assert.equal(await evaluate('document.activeElement.dataset.statusFilter'), 'working')
+      assert.deepEqual(await evaluate('window.cleared'), ['ready', 'ready', 'remote-ready'], 'Clear all only touches visible responses')
+      await evaluate(`${filter('blocked')}.click()`)
+      await waitFor(`!!${clearAll}`)
+      await evaluate(`window.failClear='remote-blocked';${clearAll}.click()`)
+      await waitFor(`!!${menu}?.querySelector('[role="alert"]') && ${filter('blocked')}.textContent.trim() === '1 blocked'`)
+      await evaluate(`window.failClear=null;${clear}.click()`)
+      await waitFor(`!${menu} && !${filter('blocked')}`)
+      assert.deepEqual(await evaluate('window.cleared.slice(3)'), ['blocked', 'remote-blocked', 'remote-blocked'], 'Failed notifications remain available to retry')
+      assert.deepEqual(await evaluate('window.selectedTerminals'), [], 'Clearing never navigates')
+      await evaluate(`${filter('needs-input')}.click()`)
+      await waitFor(`!!${menu}`)
+      await evaluate(`document.querySelector('[data-status-session="input"]').click()`)
+      assert.deepEqual(await evaluate('window.selectedTerminals'), ['input'], 'Row click still navigates')
+      await waitFor(`!${menu}`)
+      await evaluate(`document.getElementById('editor').focus()`)
       const height = await evaluate(`document.querySelector('.status-bar').getBoundingClientRect().height`)
       await hover()
       assert.equal(await evaluate(`${popup}.querySelector('.last-action-run strong').textContent`), 'Tests', 'Fallback honors saved manual action order')
@@ -152,7 +190,7 @@ if (!process.versions.electron) {
         await evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))'); await pause(200)
         await writeFile(process.env.PANEPILOT_UI_SCREENSHOT, (await window.webContents.capturePage()).toPNG())
       }
-      process.stdout.write('Action popup and completion pill passed: ordered fallback, direct Run, live status, exactly-once completion, upward fade, reduced motion, background/fast runs, bounded bursts, no false success/replay, input and footer safety, local/SSH/LaTeX parity, and sidebar selection.\n')
+      process.stdout.write('Status notifications, action popup and completion pill passed: scoped clearing, retry, navigation, ordered fallback, direct Run, live status, exactly-once completion, upward fade, reduced motion, background/fast runs, bounded bursts, no false success/replay, input and footer safety, local/SSH/LaTeX parity, and sidebar selection.\n')
       window.destroy(); app.exit(0)
     } catch (cause) { process.stderr.write(`${cause.stack ?? cause}\n`); window.destroy(); app.exit(1) }
   })
@@ -178,8 +216,24 @@ function fixture() {
     window.projectConsole={terminals:{onState:listener=>{stateListeners.add(listener);return()=>stateListeners.delete(listener)}},actions:{run:async id=>{window.calls.push(id);return new Promise((resolve,reject)=>{window.completeRun=()=>{const owner=Object.values(projects).find(p=>p.actions.some(a=>a.id===id));const action=owner.actions.find(a=>a.id===id);const session={id:'run-'+(++runNumber),name:action.name,projectId:owner.id,kind:'action',createdAt:new Date().toISOString(),state:'running'};owner.sessions.push(session);action.lastSessionId=session.id;resolve(session)};window.rejectRun=message=>reject(Error(message))})}}};
     const refresh=async id=>{window.refreshed.push(id);render()};
     const referenceProject={...projects.p,sessions:[{id:'reference',projectId:'p',name:'Reference terminal',profile:'shell',state:'running',kind:'terminal',archived:false}]};
+    const notification = (id, name, state, projectId='p') => ({...referenceProject.sessions[0], id, name, state, projectId});
+    const remoteProject = {...projects.remote, sessions:[
+      notification('remote-ready','Review deployment','response-ready','remote'),
+      notification('remote-blocked','Publish','needs-attention','remote')
+    ]};
+    const ready = notification('ready','Check formatting','response-ready');
+    referenceProject.sessions.push(ready, notification('input','Choose branch','needs-input'),
+      notification('blocked','Build app','needs-attention'), {...notification('old','Archived','response-ready'),archived:true});
+    window.cleared=[];window.selectedTerminals=[];
+    window.notifyAgain=()=>{ready.state='response-ready';render()};
+    window.projectConsole.terminals.acknowledge=async id=>{
+      window.cleared.push(id);
+      if(window.failClear===id)throw Error('Cannot acknowledge');
+      [...referenceProject.sessions,...remoteProject.sessions].find(s=>s.id===id).state='idle';
+      render();
+    };
     function Fixture(){const project=projects[projectId];return <><main id="workspace"><aside id="sidebar"><p>Sidebar selection</p>{['inactive','selected','attention'].map((name,i)=><div id={name+'-row'} key={name} className={'session-row '+(i?'selected ':'')+(i===2?'attention-state':'')}><button className="sidebar-row-main"><StatusDot state={i===2?'needs-input':'idle'} compact/><span className="label">{i===0?'Other terminal':i===1?'Active terminal':'Needs your input'}</span></button></div>)}</aside><textarea id="editor" defaultValue="Current terminal stays active"/></main>
-      <footer className="status-bar"><div/><div id="status-workspace-nav" className="status-workspace-nav"/><div className="status-right"><StatusSessionMenu projects={[referenceProject]} connections={[{id:'local',name:'This computer'}]} onSelect={()=>{}}/></div></footer>
+      <footer className="status-bar"><div/><div id="status-workspace-nav" className="status-workspace-nav"/><div className="status-right"><StatusSessionMenu projects={[referenceProject,remoteProject]} connections={[{id:'local',name:'This computer'},{id:'ssh:fixture',name:'Remote server'}]} onSelect={(_,id)=>window.selectedTerminals.push(id)}/></div></footer>
       <StatusWorkspaceNav active><nav className="workspace-tabs" aria-label="Project tools"><LastActionTool project={project} active={false} onOpen={()=>window.opened++} onChanged={()=>refresh(project.id)}/><button>Files</button></nav></StatusWorkspaceNav><ActionCompletionNotice projects={Object.values(projects)} activeProjectId={project.id}/></>}
     const root=createRoot(document.getElementById('root'));const render=()=>root.render(<Fixture/>);
     window.changeProject=id=>{projectId=id;render()};window.finishRun=state=>{for(const p of Object.values(projects))for(const s of p.sessions){s.state=state;emit({sessionId:s.id,projectId:p.id,state,actionCompletion:{name:s.name,exitCode:state==='completed'?0:1}})}render()};

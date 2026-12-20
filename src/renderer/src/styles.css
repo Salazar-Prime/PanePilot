@@ -839,9 +839,17 @@ select:focus-visible {
 .status-session-menu header { display: flex; align-items: center; gap: 8px; padding: 11px 12px; border-bottom: 1px solid #30394e; font-size: 12px; }
 .status-session-menu header small { color: #8991a3; }
 .status-session-close { display: grid; place-items: center; margin-left: auto; padding: 3px; color: #8991a3; background: transparent; border: 0; }
+.status-session-clear-all, .status-session-clear { display: grid; place-items: center; color: #a9b4f2; background: transparent; border: 0; border-radius: 5px; }
+.status-session-clear-all { margin-left: auto; padding: 5px 7px; font-size: 11px; }
+.status-session-clear-all + .status-session-close { margin-left: 0; }
+.status-session-clear { flex: 0 0 26px; height: 26px; margin-right: 5px; color: #aab2c5; }
+.status-session-clear-all:is(:hover, :focus-visible), .status-session-clear:is(:hover, :focus-visible) { background: #394567; color: #fff; }
+.status-session-clear:disabled, .status-session-clear-all:disabled { opacity: .5; }
+.status-session-error { margin: 10px 13px 4px; color: #ff9daa; font-size: 11px; }
 .status-session-list { max-height: min(330px, 42vh); overflow-y: auto; padding: 5px; }
-.status-session-list > button { display: flex; align-items: center; width: 100%; gap: 9px; padding: 10px 8px; text-align: left; color: inherit; background: transparent; border: 0; border-radius: 6px; }
-.status-session-list > button:hover, .status-session-list > button:focus-visible { background: #252e46; }
+.status-session-row { display: flex; align-items: center; border-radius: 6px; }
+.status-session-list > button, .status-session-row > [data-status-session] { display: flex; align-items: center; width: 100%; min-width: 0; gap: 9px; padding: 10px 8px; text-align: left; color: inherit; background: transparent; border: 0; border-radius: 6px; }
+.status-session-list > button:hover, .status-session-list > button:focus-visible, .status-session-row:hover, .status-session-row:has(:focus-visible) { background: #252e46; }
 .status-session-copy { display: grid; gap: 4px; min-width: 0; flex: 1; }
 .status-session-copy strong { font-size: 11px; overflow-wrap: anywhere; }
 .status-session-copy small { color: #8991a3; font-size: 10px; overflow-wrap: anywhere; }

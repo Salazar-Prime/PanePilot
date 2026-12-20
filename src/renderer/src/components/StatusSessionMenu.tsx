@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { X } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import type { Connection, Project } from '@shared/types'
 import { useModalEscape } from '../lib/modalEscape'
 import { statusSessions, statusSessionFilters, type StatusSessionFilter } from '../lib/statusSessions'
@@ -22,6 +22,8 @@ export function StatusSessionMenu({ projects, connections, onSelect }: {
   projects: Project[]; connections: Connection[]; onSelect(projectId: string, sessionId: string): void
 }) {
   const [filter, setFilter] = useState<StatusSessionFilter | null>(null)
+  const [clearing, setClearing] = useState(false)
+  const [failedFilter, setFailedFilter] = useState<StatusSessionFilter | null>(null)
   const [previewSessionId, setPreviewSessionId] = useState<string | null>(null)
   const [panelRect, setPanelRect] = useState<DOMRect | null>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -30,6 +32,7 @@ export function StatusSessionMenu({ projects, connections, onSelect }: {
   const groups = useMemo(() => statusSessionFilters.map((item) => ({ ...item, entries: statusSessions(projects, item.id) })), [projects])
   const selected = groups.find((item) => item.id === filter)
   const entries = selected?.entries ?? []
+  const canClear = filter === 'attention' || filter === 'blocked'
   const previewEntry = entries.find(({ session }) => session.id === previewSessionId)
   function close(restoreFocus = false) {
     setFilter(null)
@@ -39,8 +42,22 @@ export function StatusSessionMenu({ projects, connections, onSelect }: {
       target?.focus({ preventScroll: true })
     }
   }
+  async function clearNotifications(sessionIds: string[]) {
+    if (!canClear || clearing) return
+    setClearing(true)
+    setFailedFilter(null)
+    setPreviewSessionId(null)
+    // Only terminal:state removes rows, so failed acknowledgments remain available to retry.
+    const results = await Promise.allSettled(sessionIds.map(id => window.projectConsole.terminals.acknowledge(id)))
+    setClearing(false)
+    if (results.some(result => result.status === 'rejected')) setFailedFilter(filter)
+  }
   useModalEscape(() => close(true), filter !== null)
   useEffect(() => {
+    if (canClear && entries.length === 0) close(true)
+  }, [canClear, entries.length])
+  useEffect(() => {
+    setFailedFilter(null)
     if (!filter) return
     const first = panel.current?.querySelector<HTMLButtonElement>('[data-status-session]') ?? panel.current?.querySelector<HTMLButtonElement>('.status-session-close')
     first?.focus({ preventScroll: true })
@@ -83,7 +100,7 @@ export function StatusSessionMenu({ projects, connections, onSelect }: {
         const rows = Array.from(panel.current!.querySelectorAll<HTMLButtonElement>('[data-status-session]'))
         if (!rows.length) return
         event.preventDefault()
-        const index = rows.indexOf(document.activeElement as HTMLButtonElement)
+        const index = rows.findIndex(row => row.parentElement?.contains(document.activeElement))
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 :
           (index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length
         rows[next].focus({ preventScroll: true })
@@ -91,17 +108,29 @@ export function StatusSessionMenu({ projects, connections, onSelect }: {
         setPreviewSessionId(rows[next].dataset.statusSession ?? null)
       }}>
       <header><strong>{selected?.title}</strong><small>{entries.length}</small>
+        {canClear && entries.length > 1 && <button className="status-session-clear-all" disabled={clearing}
+          onClick={() => void clearNotifications(entries.map(({ session }) => session.id))}>Clear all</button>}
         <button className="status-session-close" aria-label="Close terminal list" onClick={() => close(true)}><X size={13} /></button>
       </header>
+      {failedFilter === filter && <p className="status-session-error" role="alert">Couldn’t clear every notification. Try again.</p>}
       <div className="status-session-list" onMouseLeave={() => setPreviewSessionId(null)}>
         {entries.length === 0 ? <p>No terminals in this state right now.</p> :
-          entries.map(({ project, session }) => <button key={session.id} data-status-session={session.id}
-            onMouseEnter={() => setPreviewSessionId(session.id)}
-            onClick={() => { close(); onSelect(project.id, session.id) }}>
-            <StatusDot state={session.state} compact />
-            <span className="status-session-copy"><strong>{session.name}</strong><small>{project.icon ? `${project.icon} ` : ''}{project.name} · {connections.find((connection) => connection.id === project.connectionId)?.name ?? 'Unknown machine'}</small></span>
-            <span className="status-session-state">{session.state === 'needs-attention' ? 'Blocked' : stateLabels[session.state]}</span>
-          </button>)}
+          entries.map(({ project, session }) => <div key={session.id} className="status-session-row"
+            onMouseEnter={() => setPreviewSessionId(session.id)}>
+            <button data-status-session={session.id} onClick={() => { close(); onSelect(project.id, session.id) }}>
+              <StatusDot state={session.state} compact />
+              <span className="status-session-copy"><strong>{session.name}</strong><small>{project.icon ? `${project.icon} ` : ''}{project.name} · {connections.find((connection) => connection.id === project.connectionId)?.name ?? 'Unknown machine'}</small></span>
+              <span className="status-session-state">{session.state === 'needs-attention' ? 'Blocked' : stateLabels[session.state]}</span>
+            </button>
+            {canClear && <button className="status-session-clear" title="Clear notification"
+              aria-label={`Clear notification for ${session.name} in ${project.name}`} disabled={clearing}
+              onClick={(event) => {
+                const row = event.currentTarget.parentElement!
+                const next = row.nextElementSibling ?? row.previousElementSibling
+                next?.querySelector<HTMLButtonElement>('[data-status-session]')?.focus({ preventScroll: true })
+                void clearNotifications([session.id])
+              }}><Check size={14} /></button>}
+          </div>)}
       </div>
     </div>}
     {filter && previewEntry && panelRect && <WorkspaceTerminalPreview variant="status"
