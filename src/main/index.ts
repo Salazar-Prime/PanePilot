@@ -851,8 +851,8 @@ function registerIpc(): void {
     const connection = store.getConnection(project.connectionId)
     if (!connection) throw new Error('Project connection not found.')
     return connection.kind === 'local'
-      ? previewLocalFileAsync(project.folder, relativePath)
-      : previewRemoteFileAsync(connection.sshAlias!, project.folder, relativePath)
+      ? previewLocalFileAsync(project.folder, relativePath, true)
+      : previewRemoteFileAsync(connection.sshAlias!, project.folder, relativePath, true)
   })
   ipcMain.handle('files:open', async (_event, projectId: string, relativePath: string) => {
     const project = store.getProjectForRuntime(projectId)

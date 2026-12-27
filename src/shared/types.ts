@@ -431,6 +431,7 @@ export interface FilePreview {
   binary: boolean
   imageMimeType: string | null
   imageDataUrl: string | null
+  readOnly?: boolean
 }
 
 export interface OpenInteractiveHtmlInput {

@@ -22,7 +22,7 @@ if (!process.versions.electron) {
         builder.onResolve({ filter: /\/lib\/filesWorkspaceCache$/ }, () => ({ path: 'cache', namespace: 'fixture' }))
         builder.onLoad({ filter: /.*/, namespace: 'fixture' }, ({ path }) => ({ loader: 'tsx', resolveDir: root, contents: path === 'cache' ? `
           import {FilesWorkspaceCache as Actual} from ${JSON.stringify(join(root, 'src/renderer/src/lib/filesWorkspaceCache.ts'))};
-          export {restoreEvictedPreview} from ${JSON.stringify(join(root, 'src/renderer/src/lib/filesWorkspaceCache.ts'))};
+          export {releaseTablePreview,restoreEvictedPreview} from ${JSON.stringify(join(root, 'src/renderer/src/lib/filesWorkspaceCache.ts'))};
           export class FilesWorkspaceCache extends Actual {constructor(){super(32)}};
         ` : `
           import React,{useEffect} from 'react';export const monaco={};export function discardEditorDraft(){}export function forgetEditorModel(){}

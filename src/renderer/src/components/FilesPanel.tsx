@@ -19,6 +19,7 @@ import {
   Save,
   Search,
   Share2,
+  Table2,
   X
 } from 'lucide-react'
 import type {
@@ -32,8 +33,11 @@ import { fileLanguage } from '../lib/fileLanguage'
 import { isMarkdownPath } from '../lib/markdown'
 import { isHtmlPath } from '../lib/htmlPreview'
 import { isPdfPath } from '@shared/pdf'
+import { isDelimitedPath } from '@shared/delimited'
+import { decorateDelimitedSource } from '../lib/delimitedSource'
+import '../delimited-preview.css'
 import { keepFileTab, openPreviewTab, protectFileTab, type OpenFileTab } from '../lib/fileTabs'
-import { FilesWorkspaceCache, restoreEvictedPreview, type CachedFileTab } from '../lib/filesWorkspaceCache'
+import { FilesWorkspaceCache, releaseTablePreview, restoreEvictedPreview, type CachedFileTab } from '../lib/filesWorkspaceCache'
 import { useActiveTabVisibility } from '../lib/useActiveTabVisibility'
 import { HtmlPreview } from './HtmlPreview'
 import { cachedUpdateRestartGuard, useUpdateRestartGuard } from '../lib/updateRestartGuards'
@@ -78,6 +82,7 @@ interface FileEntryDialogRequest {
 
 const filesPanelCache = new FilesWorkspaceCache<FilesPanelSnapshot>()
 const PdfPreview = lazy(() => import('./PdfPreview').then((module) => ({ default: module.PdfPreview })))
+const DelimitedPreview = lazy(() => import('./DelimitedPreview'))
 const fileImportListeners = new Map<string, Set<() => void>>()
 
 function notifyFilesImported(projectId: string): void {
@@ -123,8 +128,8 @@ function FilesPanelInstance({
   const [searchRevision, setSearchRevision] = useState(0)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [imageReloadError, setImageReloadError] = useState<{ path: string; message: string } | null>(null)
-  const [imageReloadRevision, setImageReloadRevision] = useState(0)
+  const [reloadError, setReloadError] = useState<{ path: string; message: string } | null>(null)
+  const [reloadRevision, setReloadRevision] = useState(0)
   const [saving, setSaving] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [dropHover, setDropHover] = useState(false)
@@ -169,7 +174,8 @@ function FilesPanelInstance({
   const markdown = Boolean(preview && isMarkdownPath(preview.path))
   const html = Boolean(preview && isHtmlPath(preview.path))
   const pdf = Boolean(preview && isPdfPath(preview.path))
-  const renderedPreview = markdown || html
+  const delimited = Boolean(preview && !preview.binary && isDelimitedPath(preview.path))
+  const renderedPreview = markdown || html || delimited
   useUpdateRestartGuard(openFiles.some((file) => file.draft !== file.preview.content)
     ? `Save unsaved files in ${project.name} before updating PanePilot.`
     : saving || uploadingToDrive || changingDriveSharing ? 'Wait for file operations to finish before updating.' : null)
@@ -263,16 +269,16 @@ function FilesPanelInstance({
     if (!activeFile?.previewEvicted) return
     const filePath = activeFile.preview.path
     let active = true
-    setImageReloadError(null)
+    setReloadError(null)
     void window.projectConsole.files.preview(project.id, filePath).then((nextPreview) => {
       if (!active) return
       if (nextPreview.path !== filePath) throw new Error('The file preview returned a different path.')
       setOpenFiles((current) => current.map((file) => restoreEvictedPreview(file, nextPreview)))
     }).catch((caught) => {
-      if (active) setImageReloadError({ path: filePath, message: caught instanceof Error ? caught.message : String(caught) })
+      if (active) setReloadError({ path: filePath, message: caught instanceof Error ? caught.message : String(caught) })
     })
     return () => { active = false }
-  }, [project.id, activeFilePath, activeFile?.previewEvicted, imageReloadRevision])
+  }, [project.id, activeFilePath, activeFile?.previewEvicted, reloadRevision])
 
   async function importDroppedFiles(files: File[]): Promise<void> {
     if (dropPendingRef.current) {
@@ -311,10 +317,14 @@ function FilesPanelInstance({
   }, [initialPath])
 
   useEffect(() => {
+    const snapshotFiles = openFiles.map(releaseTablePreview)
+    if (snapshotFiles.some((file, i) => file !== openFiles[i] && file.preview.path !== activeFilePath)) {
+      setOpenFiles(current => current.map(file => file.preview.path === activeFilePath ? file : releaseTablePreview(file)))
+    }
     filesPanelCache.set(project.id, {
       path,
       entries,
-      openFiles,
+      openFiles: snapshotFiles,
       activeFilePath,
       loaded,
       searchQuery,
@@ -378,7 +388,7 @@ function FilesPanelInstance({
       editing: false,
       temporary: !keepOpen,
       viewMode: requestedViewMode ??
-        (isMarkdownPath(nextPreview.path) || isHtmlPath(nextPreview.path) ? 'preview' : 'source')
+        (isMarkdownPath(nextPreview.path) || isHtmlPath(nextPreview.path) || isDelimitedPath(nextPreview.path) ? 'preview' : 'source')
     }, requestedViewMode))
     setActiveFilePath(nextPreview.path)
     if (nextPreview.binary) editorRef.current = null
@@ -574,7 +584,7 @@ function FilesPanelInstance({
   }, [preview?.path])
 
   async function save() {
-    if (!preview) return
+    if (!preview || preview.readOnly || preview.truncated || preview.binary) return
     const filePath = preview.path
     const savedDraft = draft
     setSaving(true)
@@ -1015,6 +1025,8 @@ function FilesPanelInstance({
                       <ImageIcon size={13} />
                     ) : isPdfPath(file.preview.path) ? (
                       <FileType2 size={13} />
+                    ) : isDelimitedPath(file.preview.path) ? (
+                      <Table2 size={13} />
                     ) : (
                       <FileCode2 size={13} />
                     )}
@@ -1038,19 +1050,23 @@ function FilesPanelInstance({
         )}
         {preview ? (
           <>
-            <div className="preview-header">
+            <div className={delimited ? 'preview-header csv-header' : 'preview-header'}>
               {preview.imageMimeType ? (
                 <ImageIcon size={16} />
               ) : pdf ? (
                 <FileType2 size={16} />
+              ) : delimited ? (
+                <Table2 size={16} />
               ) : (
                 <FileCode2 size={16} />
               )}
               <span>{preview.path}</span>
-              {preview.truncated && !pdf && (
+              {(preview.truncated || preview.readOnly) && !pdf && (
                 <small>
                   {preview.imageMimeType
                     ? 'Image exceeds 5 MB · preview disabled'
+                    : delimited && preview.readOnly
+                    ? preview.truncated ? 'First 25 MB · read-only' : 'Over 1 MB · read-only'
                     : 'First 1 MB · editing disabled'}
                 </small>
               )}
@@ -1061,7 +1077,7 @@ function FilesPanelInstance({
                 <div
                   className="preview-mode-switch"
                   role="group"
-                  aria-label={html ? 'HTML view' : 'Markdown view'}
+                  aria-label={delimited ? 'Table view' : html ? 'HTML view' : 'Markdown view'}
                 >
                   <button
                     className={viewMode === 'preview' ? 'active' : ''}
@@ -1073,7 +1089,7 @@ function FilesPanelInstance({
                       }))
                     }
                   >
-                    Preview
+                    {delimited ? 'Table' : 'Preview'}
                   </button>
                   <button
                     className={viewMode === 'source' ? 'active' : ''}
@@ -1198,7 +1214,7 @@ function FilesPanelInstance({
                   {downloading ? 'Downloading…' : 'Download'}
                 </button>
                 {!pdf && !preview.binary &&
-                  !preview.truncated &&
+                  !preview.truncated && !preview.readOnly &&
                   (editing ? (
                     <>
                       <button
@@ -1246,12 +1262,12 @@ function FilesPanelInstance({
               </Suspense>
             ) : activeFile?.previewEvicted ? (
               <div className="preview-empty" role="status">
-                {imageReloadError?.path === preview.path ? (
+                {reloadError?.path === preview.path ? (
                   <div>
-                    <p>Could not reload this image: {imageReloadError.message}</p>
-                    <button className="secondary-button" onClick={() => setImageReloadRevision((revision) => revision + 1)}>Retry preview</button>
+                    <p>Could not reload this {delimited ? 'table' : 'image'}: {reloadError.message}</p>
+                    <button className="secondary-button" onClick={() => setReloadRevision((revision) => revision + 1)}>Retry preview</button>
                   </div>
-                ) : 'Loading image preview…'}
+                ) : delimited ? 'Loading table…' : 'Loading image preview…'}
               </div>
             ) : preview.imageDataUrl ? (
               <div className="file-image-preview">
@@ -1267,6 +1283,11 @@ function FilesPanelInstance({
               </div>
             ) : preview.binary ? (
               <div className="preview-empty">Binary files can’t be previewed.</div>
+            ) : delimited && viewMode === 'preview' ? (
+              <Suspense fallback={<div className="preview-empty" role="status">Opening table…</div>}>
+                <DelimitedPreview key={preview.path} path={preview.path} content={editing ? draft : preview.content}
+                  truncated={preview.truncated} />
+              </Suspense>
             ) : markdown && viewMode === 'preview' ? (
               <MarkdownPreview
                 projectId={project.id}
@@ -1295,10 +1316,10 @@ function FilesPanelInstance({
                 <Editor
                   path={`panepilot-files/${project.id}/${preview.path}`}
                   savedValue={preview.content}
-                  language={fileLanguage(preview.path, preview.content)?.monaco ?? 'plaintext'}
+                  language={delimited ? 'plaintext' : fileLanguage(preview.path, preview.content)?.monaco ?? 'plaintext'}
                   theme="vs-dark"
                   value={editing ? draft : preview.content}
-                  onChange={(value) =>
+                  onChange={preview.readOnly ? undefined : (value) =>
                     updateOpenFile(preview.path, (file) => ({
                       ...file,
                       draft: value ?? ''
@@ -1306,6 +1327,7 @@ function FilesPanelInstance({
                   }
                   onMount={(editor) => {
                     editorRef.current = editor
+                    if (delimited) decorateDelimitedSource(editor, preview.path, preview.truncated)
                     finderActionRef.current?.dispose()
                     finderActionRef.current = addFileManagementActions(editor, {
                       copyPath: async () => {
@@ -1348,7 +1370,7 @@ function FilesPanelInstance({
                     renderLineHighlight: editing ? 'line' : 'none',
                     scrollBeyondLastLine: false,
                     smoothScrolling: true,
-                    wordWrap: 'on'
+                    wordWrap: delimited ? 'off' : 'on'
                   }}
                 />
               </div>

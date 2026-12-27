@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FilesWorkspaceCache, restoreEvictedPreview, type CachedFileTab } from '../src/renderer/src/lib/filesWorkspaceCache'
+import { FilesWorkspaceCache, releaseTablePreview, restoreEvictedPreview, type CachedFileTab } from '../src/renderer/src/lib/filesWorkspaceCache'
 
 const image = (path = 'image.png', length = 20): CachedFileTab => ({
   preview: { path, content: '', imageDataUrl: 'x'.repeat(length), imageMimeType: 'image/png', binary: true, truncated: false },
@@ -8,6 +8,18 @@ const image = (path = 'image.png', length = 20): CachedFileTab => ({
 const snapshot = (openFiles: CachedFileTab[]) => ({ openFiles, activeFilePath: openFiles[0]?.preview.path, path: 'folder', searchQuery: 'image' })
 
 describe('Files workspace image payload cache', () => {
+  it('releases both references to read-only table text without losing tab identity or an editable draft', () => {
+    const table = { ...image(), draft: 'name,cost', temporary: false, preview: {
+      path: 'data.csv', content: 'name,cost', readOnly: true, binary: false, truncated: false, imageDataUrl: null, imageMimeType: null
+    } }
+    const evicted = releaseTablePreview(table)
+    expect(evicted).toMatchObject({ previewEvicted: true, temporary: false, draft: '', preview: { path: 'data.csv', content: '' } })
+    expect(restoreEvictedPreview(evicted, table.preview)).toMatchObject(table)
+    const draft = { ...table, draft: 'unsaved' }
+    expect(releaseTablePreview(draft)).toBe(draft)
+    const editable = { ...table, preview: { ...table.preview, readOnly: false } }
+    expect(releaseTablePreview(editable)).toBe(editable)
+  })
   it('evicts least recently used inactive payloads while retaining complete tab/navigation metadata', () => {
     const cache = new FilesWorkspaceCache<ReturnType<typeof snapshot>>(80)
     const original = snapshot([image('first.png')])

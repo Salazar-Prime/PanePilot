@@ -17,6 +17,7 @@ import {
 import { dirname, extname, relative, resolve, sep } from 'node:path'
 import type { FileEntry, FileOpenResult, FilePreview } from '../shared/types'
 import { isPdfPath } from '../shared/pdf'
+import { isDelimitedPath, DELIMITED_PREVIEW_LIMIT } from '../shared/delimited'
 
 const TEXT_PREVIEW_LIMIT = 1024 * 1024
 const IMAGE_PREVIEW_LIMIT = 5 * 1024 * 1024
@@ -229,7 +230,7 @@ export function previewLocalFile(root: string, requested: string): FilePreview {
 }
 
 /** Interactive HTML asset reads must not block the main loop while scripts request siblings. */
-export async function previewLocalFileAsync(root: string, requested: string): Promise<FilePreview> {
+export async function previewLocalFileAsync(root: string, requested: string, allowDelimited = false): Promise<FilePreview> {
   const realRoot = await fs.realpath(root)
   const filePath = await fs.realpath(resolve(realRoot, requested))
   if (filePath !== realRoot && !filePath.startsWith(`${realRoot}${sep}`)) throw new Error('The requested path is outside the project folder.')
@@ -240,14 +241,21 @@ export async function previewLocalFileAsync(root: string, requested: string): Pr
     if (!stat.isFile()) throw new Error('The requested path is not a file.')
     if (isPdfPath(filePath)) return { path: requested, content: '', binary: true, truncated: false, imageMimeType: null, imageDataUrl: null }
     const imageMimeType = IMAGE_MIME_TYPES[extname(filePath).toLowerCase()] ?? null
-    const limit = imageMimeType ? IMAGE_PREVIEW_LIMIT : TEXT_PREVIEW_LIMIT
+    const delimited = allowDelimited && isDelimitedPath(requested) && isDelimitedPath(filePath)
+    const limit = imageMimeType ? IMAGE_PREVIEW_LIMIT : delimited ? DELIMITED_PREVIEW_LIMIT : TEXT_PREVIEW_LIMIT
     const buffer = Buffer.allocUnsafe(Math.min(stat.size, limit))
-    const { bytesRead } = await descriptor.read(buffer, 0, buffer.length, 0)
+    let bytesRead = 0
+    while (bytesRead < buffer.length) {
+      const chunk = await descriptor.read(buffer, bytesRead, buffer.length - bytesRead, bytesRead)
+      if (!chunk.bytesRead) break
+      bytesRead += chunk.bytesRead
+    }
     const bytes = buffer.subarray(0, bytesRead)
     const binary = Boolean(imageMimeType) || bytes.includes(0)
     return { path: requested, content: binary ? '' : bytes.toString('utf8'), binary,
-      truncated: stat.size > limit, imageMimeType,
-      imageDataUrl: imageMimeType && stat.size <= limit ? `data:${imageMimeType};base64,${bytes.toString('base64')}` : null }
+      truncated: stat.size > bytesRead, imageMimeType,
+      imageDataUrl: imageMimeType && stat.size <= limit ? `data:${imageMimeType};base64,${bytes.toString('base64')}` : null,
+      ...(delimited && stat.size > TEXT_PREVIEW_LIMIT ? { readOnly: true } : {}) }
   } finally { await descriptor.close() }
 }
 
@@ -269,7 +277,7 @@ export async function openLocalPathAsync(root: string, requested: string): Promi
   const directoryPath = dirname(requested) || '.'
   const [entries, preview] = await Promise.all([
     listLocalFilesAsync(root, directoryPath),
-    previewLocalFileAsync(root, requested)
+    previewLocalFileAsync(root, requested, true)
   ])
   return { kind: 'file', path: requested, directoryPath, entries, preview }
 }

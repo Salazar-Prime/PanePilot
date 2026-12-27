@@ -10,6 +10,7 @@ import type {
   FilePreview,
   RemoteFolderListing
 } from '../shared/types'
+import { isDelimitedPath, DELIMITED_PREVIEW_LIMIT } from '../shared/delimited'
 
 const MAX_FILE_BYTES = 1024 * 1024
 const SEARCH_RESULT_LIMIT = 200
@@ -111,6 +112,9 @@ image_mimes = {
 image_mime = image_mimes.get(os.path.splitext(target)[1].lower())
 is_pdf = os.path.splitext(target)[1].lower() == ".pdf"
 preview_limit = 5 * 1024 * 1024 if image_mime else 1024 * 1024
+delimited = payload.get("delimitedLimit") and os.path.splitext(target)[1].lower() in (".csv", ".tsv")
+if delimited:
+    preview_limit = payload["delimitedLimit"]
 with open(target, "rb") as handle:
     content = b"" if is_pdf else handle.read(preview_limit)
 image_data = base64.b64encode(content).decode("ascii") if image_mime and size <= preview_limit else None
@@ -122,6 +126,7 @@ print(json.dumps({
     "binary": binary,
     "imageMimeType": image_mime,
     "imageDataUrl": None if image_data is None else "data:" + image_mime + ";base64," + image_data,
+    **({"readOnly": True} if delimited and size > 1024 * 1024 else {}),
 }))
 `
 
@@ -214,6 +219,9 @@ elif os.path.isfile(target):
     image_mime = image_mimes.get(os.path.splitext(target)[1].lower())
     is_pdf = os.path.splitext(target)[1].lower() == ".pdf"
     preview_limit = 5 * 1024 * 1024 if image_mime else 1024 * 1024
+    delimited = payload.get("delimitedLimit") and os.path.splitext(target)[1].lower() in (".csv", ".tsv")
+    if delimited:
+        preview_limit = payload["delimitedLimit"]
     with open(target, "rb") as handle:
         content = b"" if is_pdf else handle.read(preview_limit)
     image_data = base64.b64encode(content).decode("ascii") if image_mime and size <= preview_limit else None
@@ -232,6 +240,7 @@ elif os.path.isfile(target):
             "binary": binary,
             "imageMimeType": image_mime,
             "imageDataUrl": None if image_data is None else "data:" + image_mime + ";base64," + image_data,
+            **({"readOnly": True} if delimited and size > 1024 * 1024 else {}),
         },
     }))
 else:
@@ -687,13 +696,16 @@ export function previewRemoteFile(
 export async function previewRemoteFileAsync(
   sshAlias: string,
   root: string,
-  relativePath: string
+  relativePath: string,
+  allowDelimited = false
 ): Promise<FilePreview> {
+  const delimited = allowDelimited && isDelimitedPath(relativePath)
   const preview = await runRemotePythonAsync<FilePreview>(
     sshAlias,
     PREVIEW_FILE_SCRIPT,
-    { root, relativePath },
-    8 * 1024 * 1024
+    { root, relativePath, delimitedLimit: delimited ? DELIMITED_PREVIEW_LIMIT : undefined },
+    delimited ? Math.ceil(DELIMITED_PREVIEW_LIMIT / 3) * 4 + 1024 * 1024 : 8 * 1024 * 1024,
+    delimited ? 30_000 : 15_000
   )
   if (!preview.binary) {
     preview.content = Buffer.from(preview.content, 'base64').toString('utf8')
@@ -724,11 +736,13 @@ export async function openRemotePath(
   root: string,
   relativePath: string
 ): Promise<FileOpenResult> {
+  const delimited = isDelimitedPath(relativePath)
   const result = await runRemotePythonAsync<FileOpenResult>(
     sshAlias,
     OPEN_PATH_SCRIPT,
-    { root, relativePath },
-    8 * 1024 * 1024
+    { root, relativePath, delimitedLimit: delimited ? DELIMITED_PREVIEW_LIMIT : undefined },
+    delimited ? Math.ceil(DELIMITED_PREVIEW_LIMIT / 3) * 4 + 8 * 1024 * 1024 : 8 * 1024 * 1024,
+    delimited ? 30_000 : 15_000
   )
   if (result.preview && !result.preview.binary) {
     result.preview.content = Buffer.from(
