@@ -85,6 +85,10 @@ export async function remoteBrowserWorkflow({ api, evaluate, waitFor, clickText,
   }
   assert.throws(() => registeredHandlers.get('remote-browser:context')(mainEvent), /own window/)
   assert.throws(() => registeredHandlers.get('remote-browser:upload')(mainEvent, '/fixture/remote', []), /own window/)
+  const change = registeredHandlers.get('remote-browser:change-file')
+  assert.throws(() => change(mainEvent, {}), /own window/)
+  await assert.rejects(change(childEvent, { action: 'delete', path: '/fixture/remote/README.md', revision: 'stale' }), /regular file/)
+  await assert.rejects(change(childEvent, { action: 'delete', path: '/elsewhere/README.md', revision: 'fixture-README.md' }), /regular file/)
   const localDraft = join(temp, 'projects/terminal/draft.txt')
   await assert.rejects(registeredHandlers.get('remote-browser:upload')(childEvent, '/fixture/remote/child', [localDraft]), /destination folder/)
   assert.match(await run(`window.remoteBrowser.upload('/fixture/remote', [new File(['x'], 'fake.txt')]).then(()=>'', e=>e.message)`), /saved on this computer/)
@@ -97,6 +101,49 @@ export async function remoteBrowserWorkflow({ api, evaluate, waitFor, clickText,
   assert.equal(await run('document.querySelectorAll(".markdown-body script").length'), 0)
   assert.equal(await run('window.remoteBrowser.transfers().then(items=>items.length)'), 0, 'Previewing does not save a download.')
   if (process.env.PANEPILOT_REMOTE_BROWSER_SCREENSHOT) await writeFile(join(temp, 'remote-browser.png'), (await browser.webContents.capturePage()).toPNG())
+  const fileAction = async (name, label) => {
+    await until('!document.querySelector(".rb-upload-button").disabled')
+    await run(`Array.from(document.querySelectorAll('.rb-entry-name > span')).find(item=>item.textContent===${JSON.stringify(name)})
+      .dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:180,clientY:310}))`)
+    await until('document.querySelectorAll(".context-menu button").length===3')
+    await run(`Array.from(document.querySelectorAll('.context-menu button')).find(item=>item.textContent===${JSON.stringify(label)}).click()`)
+  }
+  await fileAction('README.md', 'Duplicate…')
+  await until('document.activeElement?.id==="rb-file-name" && document.activeElement.value==="README copy.md"')
+  if (process.env.PANEPILOT_NAME_DIALOG_SCREENSHOT) {
+    await delay(100)
+    await writeFile(join(temp, 'name-dialog.png'), (await browser.webContents.capturePage()).toPNG())
+  }
+  await run('document.querySelector(".rb-name-submit").click()')
+  await choose('README copy.md')
+  await until('document.querySelector(".markdown-body h1")?.textContent.includes("Remote project")')
+  await fileAction('README copy.md', 'Rename…')
+  await until('document.activeElement?.id==="rb-file-name" && document.activeElement.selectionEnd===11')
+  await run(`{const input=document.querySelector('#rb-file-name');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Renamed.md');input.dispatchEvent(new Event('input',{bubbles:true}))}`)
+  await until('!document.querySelector(".rb-name-submit").disabled')
+  await run('document.querySelector(".rb-name-submit").click()')
+  await until('document.querySelector(".rb-preview-heading strong").textContent==="Renamed.md" && !!document.querySelector(".markdown-body")')
+  const showMessage = electron.dialog.showMessageBox
+  let prompts = 0
+  try {
+    electron.dialog.showMessageBox = async (owner, options) => {
+      assert.equal(owner, browser)
+      assert.equal(options.defaultId, 0)
+      assert.equal(options.cancelId, 0)
+      assert.match(options.detail, /fixture-ssh/)
+      assert.ok(options.detail.includes('/fixture/remote/Renamed.md'))
+      return { response: prompts++ }
+    }
+    await fileAction('Renamed.md', 'Delete…')
+    await until('!document.querySelector(".rb-upload-button").disabled')
+    assert.equal(await readFile(join(temp, 'remote-copy-state'), 'utf8'), 'Renamed.md')
+    await fileAction('Renamed.md', 'Delete…')
+    await until('!document.querySelector(".rb-file-list").textContent.includes("Renamed.md") && !document.querySelector(".markdown-body")')
+    assert.equal(prompts, 2)
+    assert.equal(await readFile(join(temp, 'remote-copy-state'), 'utf8'), '')
+  } finally { electron.dialog.showMessageBox = showMessage }
+  await choose('README.md')
+  await until('!!document.querySelector(".markdown-body a")')
   await run(`Array.from(document.querySelectorAll('.markdown-body a')).find(link=>link.textContent==='Read the guide').click()`)
   await until('document.querySelector(".markdown-body")?.textContent.includes("REMOTE_GUIDE_OK")')
   await choose('slow.txt'); await choose('README.md')
@@ -237,6 +284,7 @@ export async function remoteBrowserWorkflow({ api, evaluate, waitFor, clickText,
     await run(`{const input=document.querySelector('.rb-sudo-modal input[type=password]');input.value='fixture-sudo-only';input.dispatchEvent(new Event('input',{bubbles:true}));input.form.requestSubmit()}`)
     await until('document.querySelector(".rb-sudo-scope")?.textContent.includes("/fixture/protected") && !document.querySelector(".rb-sudo-modal[open]")')
     await choose('protected.txt')
+    await assert.rejects(change(childEvent, { action: 'delete', path: '/fixture/protected/protected.txt' }), /read-only/)
     assert.ok(await run('document.querySelector(".rb-upload-button").disabled'))
     await assert.rejects(registeredHandlers.get('remote-browser:upload')(childEvent, '/fixture/protected', [localDraft]), /read-only/)
     await until('document.querySelector(".rb-source")?.textContent==="ELEVATED_PREVIEW_OK"')

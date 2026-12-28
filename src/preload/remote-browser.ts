@@ -12,6 +12,7 @@ const api: RemoteBrowserApi = {
   },
   list: (path, hidden) => ipcRenderer.invoke('remote-browser:list', path, hidden),
   preview: path => ipcRenderer.invoke('remote-browser:preview', path),
+  changeFile: request => ipcRenderer.invoke('remote-browser:change-file', request),
   getPdfSnapshot: (path, refresh = false) => ipcRenderer.invoke('remote-browser:pdf', path, refresh),
   acceptPdfSnapshot: id => ipcRenderer.invoke('remote-browser:accept-pdf', id),
   releasePdfSnapshot: id => ipcRenderer.invoke('remote-browser:release-pdf', id),

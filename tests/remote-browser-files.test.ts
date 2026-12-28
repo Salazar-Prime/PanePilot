@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { listRemoteBrowserFiles, previewRemoteBrowserFile, remoteBrowserPath, uploadRemoteBrowserFiles } from '../src/main/remote-browser-files'
+import { listRemoteBrowserFiles, mutateRemoteBrowserFile, previewRemoteBrowserFile, remoteBrowserPath, uploadRemoteBrowserFiles } from '../src/main/remote-browser-files'
 import { downloadRemoteFile } from '../src/main/remote-file-service'
 
 let root: string
@@ -201,5 +201,84 @@ describe('remote browser uploads', () => {
     await writeFile(source, 'payload')
     await expect(uploadRemoteBrowserFiles('browser-upload', remote, [source, root], new AbortController().signal, () => {})).rejects.toThrow(/folders/)
     expect(await readdir(remote)).toEqual([])
+  })
+})
+
+describe('remote browser file operations', () => {
+  const listing = (folder: string) => listRemoteBrowserFiles('browser-fixture', folder, true)
+  const fresh = async (folder: string, name: string) => {
+    const result = await listing(folder)
+    const entry = result.entries.find(item => item.name === name)
+    if (!entry) throw new Error(`Missing fixture entry: ${name}`)
+    return entry
+  }
+
+  it('duplicates binary bytes independently, renames Unicode names with spaces, and deletes', async () => {
+    const folder = join(root, 'operations')
+    await mkdir(folder)
+    const original = Buffer.from([0, 255, 3, 128, 10, 0, 42])
+    await writeFile(join(folder, 'source.bin'), original)
+    await mutateRemoteBrowserFile('browser-fixture', await fresh(folder, 'source.bin'), 'duplicate', 'copy 🧪.bin')
+    expect(await readFile(join(folder, 'copy 🧪.bin'))).toEqual(original)
+    await writeFile(join(folder, 'source.bin'), Buffer.from([7]))
+    expect(await readFile(join(folder, 'copy 🧪.bin'))).toEqual(original)
+    await mutateRemoteBrowserFile('browser-fixture', await fresh(folder, 'copy 🧪.bin'), 'rename', 'résumé final.bin')
+    expect(await readFile(join(folder, 'résumé final.bin'))).toEqual(original)
+    await mutateRemoteBrowserFile('browser-fixture', await fresh(folder, 'résumé final.bin'), 'delete')
+    await expect(readFile(join(folder, 'résumé final.bin'))).rejects.toThrow()
+  })
+
+  it('preserves both files when rename or duplicate collides', async () => {
+    const folder = join(root, 'collisions')
+    await mkdir(folder)
+    await writeFile(join(folder, 'source file'), 'source')
+    await writeFile(join(folder, 'taken name'), 'existing')
+    await expect(mutateRemoteBrowserFile('browser-fixture', await fresh(folder, 'source file'), 'rename', 'taken name')).rejects.toThrow()
+    await expect(mutateRemoteBrowserFile('browser-fixture', await fresh(folder, 'source file'), 'duplicate', 'taken name')).rejects.toThrow()
+    expect(await readFile(join(folder, 'source file'), 'utf8')).toBe('source')
+    expect(await readFile(join(folder, 'taken name'), 'utf8')).toBe('existing')
+  })
+
+  it('rejects unsafe names, stale replacements, symlinks, and directories', async () => {
+    const folder = join(root, 'invalid')
+    await mkdir(folder)
+    await writeFile(join(folder, 'source'), 'original')
+    await mkdir(join(folder, 'subdir'))
+    for (const name of ['.', '..', 'a/b', 'a\\b']) {
+      await expect(mutateRemoteBrowserFile('browser-fixture', await fresh(folder, 'source'), 'rename', name)).rejects.toThrow()
+      await expect(mutateRemoteBrowserFile('browser-fixture', await fresh(folder, 'source'), 'duplicate', name)).rejects.toThrow()
+    }
+    const stale = await fresh(folder, 'source')
+    await rm(join(folder, 'source'))
+    await writeFile(join(folder, 'source'), 'replacement')
+    await expect(mutateRemoteBrowserFile('browser-fixture', stale, 'delete')).rejects.toThrow()
+    expect(await readFile(join(folder, 'source'), 'utf8')).toBe('replacement')
+    const outside = join(root, 'outside')
+    await writeFile(outside, 'outside')
+    await symlink(outside, join(folder, 'linked'))
+    await expect(mutateRemoteBrowserFile('browser-fixture', await fresh(folder, 'linked'), 'delete')).rejects.toThrow()
+    await expect(mutateRemoteBrowserFile('browser-fixture', await fresh(folder, 'subdir'), 'rename', 'renamed')).rejects.toThrow()
+    expect(await readFile(outside, 'utf8')).toBe('outside')
+  })
+
+  it('rejects a file or parent directory replaced by a symlink after listing', async () => {
+    const folder = join(root, 'substitution')
+    await mkdir(folder)
+    await writeFile(join(folder, 'source'), 'inside')
+    const fileEntry = await fresh(folder, 'source')
+    const outsideFile = join(root, 'outside-file')
+    await writeFile(outsideFile, 'outside')
+    await rm(join(folder, 'source'))
+    await symlink(outsideFile, join(folder, 'source'))
+    await expect(mutateRemoteBrowserFile('browser-fixture', fileEntry, 'delete')).rejects.toThrow()
+    expect(await readFile(outsideFile, 'utf8')).toBe('outside')
+
+    await writeFile(join(folder, 'regular'), 'outside parent')
+    const parentEntry = await fresh(folder, 'regular')
+    const outsideFolder = join(root, 'outside-folder')
+    await rename(folder, outsideFolder)
+    await symlink(outsideFolder, folder)
+    await expect(mutateRemoteBrowserFile('browser-fixture', parentEntry, 'delete')).rejects.toThrow()
+    expect(await readFile(join(outsideFolder, 'regular'), 'utf8')).toBe('outside parent')
   })
 })

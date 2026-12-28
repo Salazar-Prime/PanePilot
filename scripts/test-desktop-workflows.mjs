@@ -49,6 +49,7 @@ if (!process.versions.electron) {
     if (process.env.PANEPILOT_LINK_SCREENSHOT && await access(join(temp, 'project-links.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_LINK_SCREENSHOT, await readFile(join(temp, 'project-links.png')))
     if (process.env.PANEPILOT_REMOTE_BROWSER_SCREENSHOT && await access(join(temp, 'remote-browser.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_REMOTE_BROWSER_SCREENSHOT, await readFile(join(temp, 'remote-browser.png')))
     if (process.env.PANEPILOT_UPLOAD_SCREENSHOT && await access(join(temp, 'upload.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_UPLOAD_SCREENSHOT, await readFile(join(temp, 'upload.png')))
+    if (process.env.PANEPILOT_NAME_DIALOG_SCREENSHOT && await access(join(temp, 'name-dialog.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_NAME_DIALOG_SCREENSHOT, await readFile(join(temp, 'name-dialog.png')))
     if (process.env.PANEPILOT_REMOTE_SUDO_SCREENSHOT && await access(join(temp, 'remote-sudo.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_REMOTE_SUDO_SCREENSHOT, await readFile(join(temp, 'remote-sudo.png')))
     if (process.env.PANEPILOT_SOURCE_SCREENSHOT && await access(join(temp, 'source.png')).then(() => true, () => false)) await writeFile(process.env.PANEPILOT_SOURCE_SCREENSHOT, await readFile(join(temp, 'source.png')))
     if (process.env.PANEPILOT_LATEX_LAYOUTS && result.passed) {
@@ -800,7 +801,7 @@ async function runFixture() {
     allowRemoteBrowser = true
     await remoteBrowserWorkflow({ api, evaluate, waitFor, clickText, setPaletteQuery, remote, mainWindow: window,
       electron, temp, registeredHandlers, browsers })
-    steps.push('Command-K opens a separate sandboxed remote browser at the focused SSH project. Real child IPC renders Markdown/images/PDF, rejects app mutation channels, virtualizes 5,000 entries, supports navigation/resizing, file drops, picker uploads and downloads with cancellation/close cleanup. Main workspace stays open.')
+    steps.push('Command-K opens a separate sandboxed remote browser at the focused SSH project. Real child IPC renders Markdown/images/PDF, rejects app mutation channels, virtualizes 5,000 entries, supports navigation/resizing, duplicate, rename, confirmed delete, file drops, picker uploads and downloads with cancellation/close cleanup. Main workspace stays open.')
     assert.ok(Date.now() - memoryClosedAt > 5000, 'Closed-memory observation spans a refresh interval.')
     assert.equal(ipcCounts['power-saving:memory'], memoryReadsAfterClose, 'Process sampling stops when the popup closes.')
     isolation.assertClean()

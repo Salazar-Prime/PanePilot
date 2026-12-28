@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpFromLine, ArrowDownUp, Check, ChevronRight, File, FileCode2, FileImage, FileText, Folder, FolderOpen, Home, Loader2, RefreshCw, Search, Server, Shield, ShieldCheck, X } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpFromLine, ArrowDownUp, Check, ChevronRight, Copy, File, FileCode2, FileImage, FileText, Folder, FolderOpen, Home, Loader2, Pencil, RefreshCw, Search, Server, Shield, ShieldCheck, Trash2, X } from 'lucide-react'
 import type { FilePreview } from '@shared/types'
-import type { RemoteBrowserApi, RemoteBrowserContext, RemoteBrowserTransfer, RemoteBrowserEntry, RemoteBrowserListing } from '@shared/remoteBrowser'
+import type { RemoteBrowserApi, RemoteBrowserContext, RemoteBrowserTransfer, RemoteBrowserEntry, RemoteBrowserListing, RemoteFileAction } from '@shared/remoteBrowser'
+import { ContextMenu } from './ContextMenu'
 import { fileLanguage } from '../lib/fileLanguage'
 import { MarkdownPreview, type MarkdownPreviewAnchor } from './MarkdownPreview'
 import { PdfPreview } from './PdfPreview'
@@ -16,6 +17,54 @@ const message = (error: unknown): string =>
 const bytes = (size: number): string => size < 1024 ? `${size} B` : size < 1024 ** 2 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1024 ** 2).toFixed(1)} MB`
 const isMarkdown = (path: string): boolean => /\.(md|markdown|mdown)$/i.test(path)
 const isPdf = (path: string): boolean => /\.pdf$/i.test(path)
+type FileNaming = { action: 'rename' | 'duplicate'; entry: RemoteBrowserEntry; initialName: string }
+
+function copyName(name: string, entries: RemoteBrowserEntry[]): string {
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const suffix = name.slice(stem.length)
+  const taken = new Set(entries.map(item => item.name))
+  let candidate = `${stem} copy${suffix}`
+  for (let n = 2; taken.has(candidate); n++) candidate = `${stem} copy ${n}${suffix}`
+  return candidate
+}
+
+function FileNameDialog({ edit, host, busy, error, onClose, onSubmit }: {
+  edit: FileNaming; host: string; busy: boolean; error: string; onClose(): void; onSubmit(name: string): void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const [name, setName] = useState(edit.initialName)
+  const rename = edit.action === 'rename'
+  const verb = rename ? 'Rename' : 'Duplicate'
+  const Icon = rename ? Pencil : Copy
+  useEffect(() => {
+    const node = dialog.current!
+    node.showModal()
+    const dot = edit.initialName.lastIndexOf('.')
+    input.current?.setSelectionRange(0, dot > 0 ? dot : edit.initialName.length)
+    return () => node.close()
+  }, [edit])
+  useEffect(() => { if (error) input.current?.focus() }, [error])
+  return <dialog ref={dialog} className="rb-sudo-modal rb-name-dialog" aria-labelledby="rb-name-title"
+    onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>
+    <h2 id="rb-name-title"><Icon size={16} />{verb} file</h2>
+    <p className="rb-modal-host">{host}</p>
+    <code className="rb-modal-path">{edit.entry.path}</code>
+    <form onSubmit={event => { event.preventDefault(); if (!busy) onSubmit(name) }}>
+      <label htmlFor="rb-file-name">{rename ? 'New name' : 'Name for the copy'}</label>
+      <input id="rb-file-name" ref={input} value={name} onChange={event => setName(event.target.value)}
+        autoFocus autoComplete="off" spellCheck={false} readOnly={busy} required />
+      {error && <div className="rb-modal-error" role="alert">{error}</div>}
+      <div className="rb-modal-actions">
+        <button type="button" disabled={busy} onClick={onClose}>Cancel</button>
+        <button className="rb-name-submit" disabled={busy || !name.trim() || name === edit.entry.name}>
+          {busy && <Loader2 size={13} className="rb-spin" />}{verb}
+        </button>
+      </div>
+    </form>
+  </dialog>
+}
 function insideSudoScope(path: string, root: string): boolean {
   if (!path.startsWith('/')) return false
   const parts: string[] = []
@@ -43,6 +92,10 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [selection, setSelection] = useState<RemoteBrowserEntry | null>(null)
+  const [fileMenu, setFileMenu] = useState<{ entry: RemoteBrowserEntry; x: number; y: number } | null>(null)
+  const [naming, setNaming] = useState<FileNaming | null>(null)
+  const [fileBusy, setFileBusy] = useState(false)
+  const [fileError, setFileError] = useState('')
   const [preview, setPreview] = useState<FilePreview | null>(null)
   const [previewBusy, setPreviewBusy] = useState(false)
   const [previewError, setPreviewError] = useState('')
@@ -92,6 +145,7 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
   }, [clearDrag])
 
   const navigate = useCallback(async (path: string, historyIndex?: number, showHidden = hiddenRef.current) => {
+    setFileMenu(null)
     const scope = sudoScopeRef.current
     const outsideScope = scope && !insideSudoScope(path, scope)
     navigatingOutside.current = Boolean(outsideScope)
@@ -234,38 +288,75 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent): void => {
-      if (sudoPrompt || !(event.metaKey || event.ctrlKey)) return
+      if (sudoPrompt || naming || !(event.metaKey || event.ctrlKey)) return
       if (event.key.toLowerCase() === 'l') { event.preventDefault(); pathRef.current?.focus(); pathRef.current?.select() }
       if (event.key.toLowerCase() === 'r') { event.preventDefault(); void navigate(listing?.path ?? context?.initialPath ?? '~') }
     }
     window.addEventListener('keydown', keydown)
     return () => window.removeEventListener('keydown', keydown)
-  }, [context, listing, navigate, sudoPrompt])
+  }, [context, listing, navigate, sudoPrompt, naming])
 
   const selectedFile = selection?.kind === 'file' ? selection : null
   const activeTransfers = transfers.filter(inProgress).length
-  const uploadBlocked = sudoScope || sudoBusy || sudoPrompt ? 'Sudo access is read-only.'
+  const writeBlocked = sudoScope || sudoBusy || sudoPrompt ? 'Sudo access is read-only.'
     : !listing || loading || failedDirectory.current || pathDraft !== listing.path ? 'Open the destination folder first.'
-    : activeTransfers + Number(choosingDestination) >= 2 ? 'Wait for a transfer to finish.' : ''
+    : fileBusy || naming ? 'Finish the current file operation first.' : ''
+  const uploadBlocked = writeBlocked || (activeTransfers + Number(choosingDestination) >= 2 ? 'Wait for a transfer to finish.' : '')
+  const viewing = (directory: string) => mounted.current && !sudoScopeRef.current &&
+    listedNavigation.current === navigation.current && currentPath.current === directory
+  const refreshFolder = async (directory: string) => {
+    if (!viewing(directory)) return
+    const refresh = ++refreshRequest.current
+    const version = navigation.current
+    const current = () => viewing(directory) && version === navigation.current && refresh === refreshRequest.current
+    try {
+      const fresh = await api.list(directory, hiddenRef.current)
+      if (!current() || fresh.path !== directory) return
+      setListing(fresh)
+      return fresh
+    } catch (failure) {
+      if (current()) setError('Could not refresh this folder. ' + message(failure))
+    }
+  }
   const upload = async (files: File[]) => {
     if (!files.length) return
     if (!listing || uploadBlocked) { setError(uploadBlocked); return }
     const directory = listing.path
-    const stillHere = () => mounted.current && !sudoScopeRef.current &&
-      listedNavigation.current === navigation.current && currentPath.current === directory
-    let refresh: number | undefined
     setError('')
     try {
       const completed = await api.upload(directory, files)
-      if (!completed || !stillHere()) return
-      // Refresh in place; never reset the preview, filter, selection or scroll.
-      refresh = ++refreshRequest.current
-      const version = navigation.current
-      const fresh = await api.list(directory, hiddenRef.current)
-      if (stillHere() && version === navigation.current && refresh === refreshRequest.current && fresh.path === directory) setListing(fresh)
+      if (completed) await refreshFolder(directory)
     } catch (failure) {
-      if (stillHere() && (!refresh || refresh === refreshRequest.current)) setError(message(failure))
+      if (viewing(directory)) setError(message(failure))
     }
+  }
+  const changeFile = async (entry: RemoteBrowserEntry, action: RemoteFileAction, name?: string) => {
+    if (!listing || !entry.revision || fileBusy) return
+    const directory = listing.path
+    const selected = selection?.path === entry.path
+    let version = previewRequest.current
+    setFileBusy(true); setFileError(''); setError('')
+    try {
+      if (!await api.changeFile({ path: entry.path, revision: entry.revision, action, name })) return
+      if (!viewing(directory)) return
+      setNaming(null)
+      if (selected && action !== 'duplicate' && version === previewRequest.current) {
+        version = ++previewRequest.current
+        setSelection(null); setPreview(null); setPreviewError(''); setPreviewBusy(false)
+      }
+      const fresh = await refreshFolder(directory)
+      const renamed = action === 'rename' && fresh?.entries.find(item => item.name === name)
+      if (selected && renamed && version === previewRequest.current) void selectFile(renamed)
+    } catch (failure) {
+      if (viewing(directory)) {
+        if (action === 'delete') setError(message(failure))
+        else setFileError(message(failure))
+      }
+    } finally { if (mounted.current) setFileBusy(false) }
+  }
+  const openMenu = (entry: RemoteBrowserEntry, x: number, y: number) => {
+    if (!writeBlocked && entry.kind === 'file' && !entry.symlink && entry.revision) setFileMenu({ entry, x, y })
+    else setFileMenu(null)
   }
   const language = selectedFile && preview && !preview.binary ? fileLanguage(selectedFile.name, preview.content) : undefined
   const previewLabel = selectedFile && isPdf(selectedFile.name) ? 'PDF preview'
@@ -335,8 +426,14 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
         <div className="rb-columns"><span>Name</span><span>Size</span><span>Modified</span></div>
         <div className="rb-file-list" ref={listRef} tabIndex={0} role="listbox" aria-label="Remote folder entries" aria-busy={loading}
           aria-activedescendant={selection ? `rb-entry-${entries.findIndex(item => item.path === selection.path)}` : undefined}
-          onScroll={event => setScrollTop(event.currentTarget.scrollTop)} onKeyDown={event => {
+          onScroll={event => { setScrollTop(event.currentTarget.scrollTop); setFileMenu(null) }} onKeyDown={event => {
             if (loading) return
+            if (selection && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+              event.preventDefault()
+              const row = event.currentTarget.querySelector('.is-selected')?.getBoundingClientRect()
+              if (row) openMenu(selection, row.left + 32, row.bottom)
+              return
+            }
             if (event.key === 'Enter' && selection) { event.preventDefault(); selection.kind === 'directory' ? void navigate(selection.path) : void selectFile(selection); return }
             if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || !entries.length) return
             event.preventDefault()
@@ -350,7 +447,11 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
           }}>
           <div style={{ height: entries.length * ROW_HEIGHT, position: 'relative' }}>
             {visibleRows.map((entry, index) => <div key={entry.path} id={`rb-entry-${startRow + index}`} role="option" aria-selected={selection?.path === entry.path}
-              className={`rb-file-row ${selection?.path === entry.path ? 'is-selected' : ''}`} style={{ top: (startRow + index) * ROW_HEIGHT }}
+              className={`rb-file-row ${selection?.path === entry.path ? 'is-selected' : ''}${fileMenu?.entry.path === entry.path ? ' has-menu' : ''}`} style={{ top: (startRow + index) * ROW_HEIGHT }}
+              onContextMenu={event => {
+                event.preventDefault()
+                openMenu(entry, event.clientX, event.clientY)
+              }}
               onClick={() => { if (!loading) { listRef.current?.focus(); void selectFile(entry) } }}
               onDoubleClick={() => { if (!loading && entry.kind === 'directory') void navigate(entry.path) }}>
               <span className="rb-entry-name" title={entry.path}><FileGlyph entry={entry} /><span>{entry.name}</span>{entry.symlink && <ArrowUp size={10} className="rb-link" />}</span>
@@ -408,6 +509,21 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
         </div>
       })}</div> : <div className="rb-no-transfers">{sudoScope ? 'Uploads are disabled in read-only sudo mode.' : 'Drop files into this window to upload to the open folder. Existing files won’t be replaced.'}</div>}
     </section>
+    {fileMenu && listing && !writeBlocked && <ContextMenu x={fileMenu.x} y={fileMenu.y} onClose={() => setFileMenu(null)}
+      items={[
+        { id: 'rename', label: 'Rename…', icon: <Pencil size={14} />, action: () => {
+          setFileError('')
+          setNaming({ action: 'rename', entry: fileMenu.entry, initialName: fileMenu.entry.name })
+        } },
+        { id: 'duplicate', label: 'Duplicate…', icon: <Copy size={14} />, action: () => {
+          setFileError('')
+          setNaming({ action: 'duplicate', entry: fileMenu.entry, initialName: copyName(fileMenu.entry.name, listing.entries) })
+        } },
+        { id: 'delete', label: 'Delete…', icon: <Trash2 size={14} />, separatorBefore: true, danger: true,
+          action: () => changeFile(fileMenu.entry, 'delete') }
+      ]} />}
+    {naming && <FileNameDialog edit={naming} host={context?.connectionName ?? 'SSH host'} busy={fileBusy} error={fileError}
+      onClose={() => setNaming(null)} onSubmit={name => void changeFile(naming.entry, naming.action, name)} />}
     <dialog ref={sudoDialogRef} className="rb-sudo-modal" aria-labelledby="rb-sudo-title" onCancel={event => { event.preventDefault(); closeSudoPrompt() }}>
       <div className="rb-modal-icon"><Shield size={19} /></div><h2 id="rb-sudo-title">Open protected folder</h2>
       <p className="rb-modal-host">{context?.connectionName ?? 'SSH host'}</p>

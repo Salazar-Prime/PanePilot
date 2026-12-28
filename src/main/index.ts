@@ -256,6 +256,7 @@ function registerIpc(): void {
   ipcMain.handle('remote-browser:lock-sudo', event => remoteBrowsers.lockSudo(event))
   ipcMain.handle('remote-browser:list', (event, path, hidden) => remoteBrowsers.list(event, path, hidden))
   ipcMain.handle('remote-browser:preview', (event, path) => remoteBrowsers.preview(event, path))
+  ipcMain.handle('remote-browser:change-file', (event, request) => remoteBrowsers.changeFile(event, request))
   ipcMain.handle('remote-browser:pdf', (event, path, refresh = false) => remoteBrowsers.pdf(event, path, refresh))
   ipcMain.handle('remote-browser:accept-pdf', (event, id) => remoteBrowsers.acceptPdf(event, id))
   ipcMain.handle('remote-browser:release-pdf', (event, id) => remoteBrowsers.releasePdf(event, id))

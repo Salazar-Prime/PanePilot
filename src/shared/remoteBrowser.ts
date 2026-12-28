@@ -8,7 +8,14 @@ export interface RemoteBrowserContext {
   initialPath: string
   downloadDirectory: string
 }
-export interface RemoteBrowserEntry extends FileEntry { modifiedAt: string; symlink: boolean }
+export interface RemoteBrowserEntry extends FileEntry { modifiedAt: string; symlink: boolean; revision?: string }
+export type RemoteFileAction = 'rename' | 'duplicate' | 'delete'
+export interface RemoteFileRequest {
+  action: RemoteFileAction
+  path: string
+  revision: string
+  name?: string
+}
 export interface RemoteBrowserListing {
   path: string
   parentPath: string | null
@@ -41,6 +48,7 @@ export interface RemoteBrowserApi {
   printPdfSnapshot(id: string): Promise<void>
   download(path: string): Promise<void>
   upload(directory: string, files: File[]): Promise<number>
+  changeFile(request: RemoteFileRequest): Promise<boolean>
   cancelTransfer(id: string): Promise<void>
   transfers(): Promise<RemoteBrowserTransfer[]>
   revealDownload(id: string): Promise<void>
@@ -52,7 +60,7 @@ export interface RemoteBrowserApi {
 // preload never exposes project/terminal mutations or arbitrary IPC.
 export const REMOTE_BROWSER_CHANNELS = [
   'remote-browser:unlock-sudo', 'remote-browser:lock-sudo',
-  'remote-browser:context', 'remote-browser:list', 'remote-browser:preview',
+  'remote-browser:context', 'remote-browser:list', 'remote-browser:preview', 'remote-browser:change-file',
   'remote-browser:pdf', 'remote-browser:accept-pdf', 'remote-browser:release-pdf',
   'remote-browser:print-pdf', 'remote-browser:download', 'remote-browser:upload', 'remote-browser:cancel-transfer',
   'remote-browser:transfers', 'remote-browser:reveal-download', 'remote-browser:external'

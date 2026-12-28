@@ -29,7 +29,21 @@ exports.respond = function respond(script, payload, fixtureRoot) {
   const path = require('node:path')
   const requested = payload.path ?? ('/' + (payload.relativePath ?? '').replace(/^\//, ''))
   const entry = (name, kind = 'file') => ({ name, kind, path: '/fixture/remote/' + name,
-    size: kind === 'file' ? 128 : null, modifiedAt: '2026-12-10T12:00:00Z', symlink: false })
+    size: kind === 'file' ? 128 : null, modifiedAt: '2026-12-10T12:00:00Z', symlink: false, revision: 'fixture-' + name })
+  const copyState = path.join(fixtureRoot, 'remote-copy-state')
+  const copy = fs.existsSync(copyState) ? fs.readFileSync(copyState, 'utf8') : ''
+  if (script.includes('def rename_exclusive()')) {
+    if (payload.directory !== '/fixture/remote' || payload.revision !== 'fixture-' + payload.source) process.exit(97)
+    if (payload.action === 'duplicate' && payload.source === 'README.md' && !copy && payload.name === 'README copy.md') {
+      fs.writeFileSync(copyState, 'README copy.md')
+    } else if (payload.action === 'rename' && payload.source === copy && payload.name === 'Renamed.md') {
+      fs.writeFileSync(copyState, 'Renamed.md')
+    } else if (payload.action === 'delete' && payload.source === copy && copy === 'Renamed.md') {
+      fs.writeFileSync(copyState, '')
+    } else process.exit(98)
+    process.stdout.write('{}')
+    return true
+  }
   const markdown = '# Remote project\n\nPreview your files without a manual download.\n\n## Release checklist\n\n- [x] Browse the remote filesystem\n- [x] Keep the main workspace open\n- [ ] Review the PDF\n\n| Document | Format |\n| --- | --- |\n| Manuscript | PDF |\n| Notes | Markdown |\n\n[Read the guide](guide.md)\n\n![Pixel](pixel.svg)\n\n<script>window.remoteInjected=true</script>'
   const sources = new Map([
     ['report.py', [
@@ -62,6 +76,7 @@ exports.respond = function respond(script, payload, fixtureRoot) {
       : current === '/fixture/remote/many' ? Array.from({ length: 5000 }, (_, index) => entry(`file-${index}.txt`))
         : current === '/fixture/remote/child' ? [] : [{ ...entry('remote', 'directory'), path: '/fixture/remote' }]
     if (current === '/fixture/remote' && fs.existsSync(path.join(fixtureRoot, 'uploaded.txt'))) entries.push(entry('draft.txt'))
+    if (current === '/fixture/remote' && copy) entries.splice(3, 0, entry(copy))
     json({ path: current, homePath: '/fixture/remote', parentPath: current === '/' ? null : path.posix.dirname(current), entries, truncated: current.endsWith('/many') })
     return true
   }
@@ -69,6 +84,10 @@ exports.respond = function respond(script, payload, fixtureRoot) {
     const name = path.posix.basename(requested)
     if (sources.has(name)) {
       json({ path: requested, content: sources.get(name), binary: false, truncated: false, imageMimeType: null, imageDataUrl: null })
+      return true
+    }
+    if (copy && name === copy) {
+      json({ path: requested, content: markdown, binary: false, truncated: false, imageMimeType: null, imageDataUrl: null })
       return true
     }
     if (!['README.md', 'guide.md', 'pixel.svg', 'slow.txt'].includes(name)) { process.stderr.write('File not found.'); process.exitCode = 1; return true }

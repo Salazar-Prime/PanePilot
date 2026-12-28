@@ -1,9 +1,9 @@
 import { app, BrowserWindow, dialog, shell } from 'electron'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, posix } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Connection } from '../shared/types'
-import type { RemoteBrowserContext, RemoteBrowserTransfer } from '../shared/remoteBrowser'
-import { listRemoteBrowserFiles, previewRemoteBrowserFile, remoteBrowserPath, uploadRemoteBrowserFiles } from './remote-browser-files'
+import type { RemoteBrowserContext, RemoteBrowserListing, RemoteBrowserTransfer, RemoteFileRequest } from '../shared/remoteBrowser'
+import { listRemoteBrowserFiles, mutateRemoteBrowserFile, previewRemoteBrowserFile, remoteBrowserPath, uploadRemoteBrowserFiles } from './remote-browser-files'
 import { validateDroppedFiles } from './terminal-drop-service'
 import { downloadRemoteFile } from './remote-file-service'
 import { PdfSnapshotStore } from './pdf-snapshot-store'
@@ -33,13 +33,14 @@ type BrowserState = {
   pending: Set<() => void>
   history: RemoteBrowserTransfer[]
   listVersion: number
-  uploadDirectory: string | null
+  writableListing: RemoteBrowserListing | null
+  changingFile: boolean
   transfers: Map<string, AbortController>
   choosingDestination: boolean
   sudo?: SudoScope
 }
 
-/** Each window is scoped to one SSH host. Uploads require a current non-sudo listing. */
+/** Each window is scoped to one SSH host. Writes require a current non-sudo listing. */
 export class RemoteBrowserWindows {
   private states = new Map<number, BrowserState>()
   private snapshots = new PdfSnapshotStore()
@@ -74,14 +75,14 @@ export class RemoteBrowserWindows {
       context: { connectionId: connection.id, connectionName: connection.name,
         projectName: project?.name ?? null, initialPath: project?.folder ?? '~', downloadDirectory: app.getPath('downloads') },
       controller: new AbortController(), owner: ++this.ownerSequence, reads: 0, pending: new Set(),
-      history: [], listVersion: 0, uploadDirectory: null, transfers: new Map(), choosingDestination: false
+      history: [], listVersion: 0, writableListing: null, changingFile: false, transfers: new Map(), choosingDestination: false
     }
     const contents = window.webContents
     const contentsId = contents.id
     this.states.set(contentsId, state)
     const cleanup = (): void => {
       state.listVersion++
-      state.uploadDirectory = null
+      state.writableListing = null
       state.controller.abort()
       this.revokeSudo(state, false)
       for (const cancel of state.transfers.values()) cancel.abort()
@@ -147,6 +148,7 @@ export class RemoteBrowserWindows {
       throw new Error('Enter a valid sudo password.')
     }
     if (state.sudo) throw new Error('Lock the current sudo session before unlocking another folder.')
+    if (state.changingFile) throw new Error('Wait for the current file operation to finish.')
     const scope: SudoScope = { root, owner: ++this.ownerSequence, controller: new AbortController(), active: 0 }
     state.sudo = scope
     try {
@@ -161,7 +163,7 @@ export class RemoteBrowserWindows {
       }
       scope.transport = transport
       state.listVersion++
-      state.uploadDirectory = null
+      state.writableListing = null
       this.armSudoIdleTimer(state, scope)
       this.notifySudo(state, root)
       return root
@@ -237,12 +239,41 @@ export class RemoteBrowserWindows {
     if (typeof hidden !== 'boolean') throw new Error('Invalid hidden-files option.')
     const scope = this.sudoFor(state, target, true)
     const version = ++state.listVersion
-    if (target !== state.uploadDirectory || scope) state.uploadDirectory = null
+    if (target !== state.writableListing?.path || scope) state.writableListing = null
     const listing = await this.read(state, signal => scope
       ? this.withSudo(state, scope, signal, (transport, scopedSignal) => transport.list(target, hidden, scopedSignal))
       : listRemoteBrowserFiles(this.alias(state), target, hidden, signal))
-    if (version === state.listVersion && !scope && !state.sudo) state.uploadDirectory = listing.path
+    if (version === state.listVersion && !scope && !state.sudo) state.writableListing = listing
     return listing
+  }
+
+  async changeFile(event: Electron.IpcMainInvokeEvent, request: RemoteFileRequest): Promise<boolean> {
+    const state = this.state(event)
+    if (state.sudo) throw new Error('Sudo access is read-only.')
+    if (state.changingFile) throw new Error('Wait for the current file operation to finish.')
+    const listing = state.writableListing
+    const entry = listing?.entries.find(item => item.path === request?.path)
+    if (!listing || !entry || entry.symlink || entry.kind !== 'file' || !entry.revision ||
+        entry.revision !== request.revision || posix.dirname(entry.path) !== listing.path) {
+      throw new Error('Choose a regular file from the current folder. Refresh if it has changed.')
+    }
+    const { signal } = state.controller
+    state.changingFile = true
+    try {
+      if (request.action === 'delete') {
+        const { response } = await dialog.showMessageBox(state.window, {
+          type: 'warning', message: `Delete “${entry.name}” permanently?`,
+          detail: `${state.context.connectionName}\n${entry.path}\n\nThis file won’t go to the Trash. This cannot be undone.`,
+          buttons: ['Cancel', 'Delete'], defaultId: 0, cancelId: 0, noLink: true
+        })
+        if (response !== 1) return false
+        if (signal.aborted || state.writableListing !== listing || state.sudo) {
+          throw new Error('The folder changed. Select the file again.')
+        }
+      }
+      await mutateRemoteBrowserFile(this.alias(state), entry, request.action, request.name, signal)
+      return true
+    } finally { state.changingFile = false }
   }
 
   preview(event: Electron.IpcMainInvokeEvent, path: unknown) {
@@ -340,7 +371,7 @@ export class RemoteBrowserWindows {
   async upload(event: Electron.IpcMainInvokeEvent, directory: unknown, paths: string[]): Promise<number> {
     const state = this.state(event)
     if (state.sudo) throw new Error('Sudo access is read-only. Lock sudo before uploading.')
-    if (typeof directory !== 'string' || !directory.startsWith('/') || directory !== state.uploadDirectory) {
+    if (typeof directory !== 'string' || !directory.startsWith('/') || directory !== state.writableListing?.path) {
       throw new Error('Open the destination folder before uploading.')
     }
     if (state.transfers.size + Number(state.choosingDestination) >= 2) {
@@ -388,7 +419,9 @@ export class RemoteBrowserWindows {
     return transfer.finally(() => this.transfers.delete(transfer))
   }
 
-  hasActiveTransfers(): boolean { return this.transfers.size > 0 || [...this.states.values()].some(state => state.choosingDestination) }
+  hasActiveTransfers(): boolean {
+    return this.transfers.size > 0 || [...this.states.values()].some(state => state.choosingDestination || state.changingFile)
+  }
   async shutdown(): Promise<void> {
     for (const state of this.states.values()) state.window.destroy()
     await Promise.allSettled([...this.transfers, ...this.disposals])

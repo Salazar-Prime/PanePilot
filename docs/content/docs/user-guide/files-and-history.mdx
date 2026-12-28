@@ -119,6 +119,16 @@ is the open folder, not a subfolder under the pointer. Each batch accepts up to
 an existing file. Files already uploaded remain in place if you cancel or a later
 file fails. Uploads are unavailable while browsing with sudo.
 
+Right-click a regular file in the list to **Rename…**, **Duplicate…**, or
+**Delete…** it. Rename selects the name before the extension. Duplicate suggests
+a new name and makes an independent copy in the same remote folder, without
+downloading it. Neither operation replaces an existing file.
+
+**Delete…** shows the SSH host and full path for confirmation. Deletion is
+permanent and bypasses the Trash. These actions are unavailable for folders,
+symbolic links, and sudo listings. If the file has changed since it appeared
+in the list, refresh the folder and select it again.
+
 **Download** opens a native Save dialog and streams the selected remote file to the
 chosen local destination. **Transfers** shows progress, **Cancel** for active
 transfers, and **Reveal** for completed downloads. Up to two transfers can run per
