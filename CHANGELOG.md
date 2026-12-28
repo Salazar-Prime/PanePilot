@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.24.0 — 2026-12-28
+
+This release adds CSV/TSV table previews and uploads in the SSH file browser.
+
+- Open CSV and TSV files in project Files as a scrollable table with filtering,
+  column sorting, resizing, and selected-cell copying. Table and Source use
+  matching column colors; sorting and filtering never rewrite the saved file.
+  Local and SSH previews read up to 25 MiB; files over 1 MiB remain read-only.
+- Drag local files into the remote browser or choose **Upload** to send them to
+  the open folder. Batches accept up to 20 regular files totaling 1 GB, never
+  overwrite existing entries, and are unavailable while sudo is unlocked.
+- **Transfers** shows upload/download progress and cancellation. Completed uploads
+  remain in place after cancellation or a later failure; folder refreshes preserve
+  the current preview and navigation.
+
+Tests were not run for this release at the maintainer's request.
+
+The v0.24.0 desktop build supports Apple silicon Macs on macOS 12 or newer. It is
+ad-hoc signed and not Apple-notarized. Signed Sparkle updates are available to
+PanePilot v0.16.0 and newer; installation and restart always require user action.
+
 ## 0.23.1 — 2026-12-20
 
 This patch makes it easier to clear notifications from the bottom status bar.
