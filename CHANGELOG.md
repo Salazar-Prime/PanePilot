@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.24.1 — 2026-12-28
+
+This release adds file management actions to the SSH file browser.
+
+- Right-click a regular file to **Rename…** or **Duplicate…** it within the same
+  remote folder. Duplicate copies on the host without downloading the file;
+  neither action replaces an existing destination.
+- **Delete…** opens a confirmation showing the SSH host and full file path,
+  with Cancel selected by default. Deletion is permanent and bypasses the Trash.
+- These actions are unavailable for folders, symbolic links, and sudo listings.
+  Files changed since listing require a folder refresh before retrying.
+
+Tests were not run for this release.
+
+The v0.24.1 desktop build supports Apple silicon Macs on macOS 12 or newer. It is
+ad-hoc signed and not Apple-notarized. Signed Sparkle updates are available to
+PanePilot v0.16.0 and newer; installation and restart always require user action.
+
 ## 0.24.0 — 2026-12-28
 
 This release adds CSV/TSV table previews and uploads in the SSH file browser.
