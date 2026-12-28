@@ -112,13 +112,19 @@ PDF snapshots use permission-restricted temporary storage and
 are removed when the preview/window closes normally; abrupt termination can leave
 files for OS cleanup. Markdown can load HTTPS images directly, as in project Files.
 
+To upload, open a writable folder, then drag files from Finder into the window
+or click **Upload**. Check the host and path shown as you drag. The destination
+is the open folder, not a subfolder under the pointer. Each batch accepts up to
+20 regular files totaling 1 GB. Uploads stop at the first error and never replace
+an existing file. Files already uploaded remain in place if you cancel or a later
+file fails. Uploads are unavailable while browsing with sudo.
+
 **Download** opens a native Save dialog and streams the selected remote file to the
-chosen local destination. The transfer area shows received bytes, cancellation, and
-**Reveal** for completed downloads. Up to two transfers can run per window; the last
-20 are shown for that window's lifetime. Closing or reloading the window cancels
-unfinished transfers and removes partial download files. The remote host is read-only:
-there are no upload, rename, delete, or editing controls here. Python 3 and existing
-batch-mode SSH authentication are required; no new account or service is used.
+chosen local destination. **Transfers** shows progress, **Cancel** for active
+transfers, and **Reveal** for completed downloads. Up to two transfers can run per
+window; the last 20 are shown for that window's lifetime. Closing or reloading the
+window cancels unfinished transfers. Python 3 and existing batch-mode SSH
+authentication are required; no new account or service is used.
 
 #### Open a protected folder with sudo
 

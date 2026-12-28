@@ -2,8 +2,9 @@ import { app, BrowserWindow, dialog, shell } from 'electron'
 import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { Connection } from '../shared/types'
-import type { RemoteBrowserContext, RemoteBrowserDownload } from '../shared/remoteBrowser'
-import { listRemoteBrowserFiles, previewRemoteBrowserFile, remoteBrowserPath } from './remote-browser-files'
+import type { RemoteBrowserContext, RemoteBrowserTransfer } from '../shared/remoteBrowser'
+import { listRemoteBrowserFiles, previewRemoteBrowserFile, remoteBrowserPath, uploadRemoteBrowserFiles } from './remote-browser-files'
+import { validateDroppedFiles } from './terminal-drop-service'
 import { downloadRemoteFile } from './remote-file-service'
 import { PdfSnapshotStore } from './pdf-snapshot-store'
 import { readProjectPdf, validatePdfPath } from './pdf-file-service'
@@ -30,13 +31,15 @@ type BrowserState = {
   owner: number
   reads: number
   pending: Set<() => void>
-  downloads: RemoteBrowserDownload[]
+  history: RemoteBrowserTransfer[]
+  listVersion: number
+  uploadDirectory: string | null
   transfers: Map<string, AbortController>
   choosingDestination: boolean
   sudo?: SudoScope
 }
 
-/** Separate windows have read/download authority for one main-process-selected SSH host. */
+/** Each window is scoped to one SSH host. Uploads require a current non-sudo listing. */
 export class RemoteBrowserWindows {
   private states = new Map<number, BrowserState>()
   private snapshots = new PdfSnapshotStore()
@@ -71,12 +74,14 @@ export class RemoteBrowserWindows {
       context: { connectionId: connection.id, connectionName: connection.name,
         projectName: project?.name ?? null, initialPath: project?.folder ?? '~', downloadDirectory: app.getPath('downloads') },
       controller: new AbortController(), owner: ++this.ownerSequence, reads: 0, pending: new Set(),
-      downloads: [], transfers: new Map(), choosingDestination: false
+      history: [], listVersion: 0, uploadDirectory: null, transfers: new Map(), choosingDestination: false
     }
     const contents = window.webContents
     const contentsId = contents.id
     this.states.set(contentsId, state)
     const cleanup = (): void => {
+      state.listVersion++
+      state.uploadDirectory = null
       state.controller.abort()
       this.revokeSudo(state, false)
       for (const cancel of state.transfers.values()) cancel.abort()
@@ -155,6 +160,8 @@ export class RemoteBrowserWindows {
         throw new Error('Sudo access was cancelled.')
       }
       scope.transport = transport
+      state.listVersion++
+      state.uploadDirectory = null
       this.armSudoIdleTimer(state, scope)
       this.notifySudo(state, root)
       return root
@@ -224,14 +231,18 @@ export class RemoteBrowserWindows {
     }
   }
 
-  list(event: Electron.IpcMainInvokeEvent, path: unknown, hidden: unknown) {
+  async list(event: Electron.IpcMainInvokeEvent, path: unknown, hidden: unknown) {
     const state = this.state(event)
     const target = remoteBrowserPath(path).replace(/\/$/, '') || '/'
     if (typeof hidden !== 'boolean') throw new Error('Invalid hidden-files option.')
     const scope = this.sudoFor(state, target, true)
-    return this.read(state, signal => scope
+    const version = ++state.listVersion
+    if (target !== state.uploadDirectory || scope) state.uploadDirectory = null
+    const listing = await this.read(state, signal => scope
       ? this.withSudo(state, scope, signal, (transport, scopedSignal) => transport.list(target, hidden, scopedSignal))
       : listRemoteBrowserFiles(this.alias(state), target, hidden, signal))
+    if (version === state.listVersion && !scope && !state.sudo) state.uploadDirectory = listing.path
+    return listing
   }
 
   preview(event: Electron.IpcMainInvokeEvent, path: unknown) {
@@ -279,13 +290,15 @@ export class RemoteBrowserWindows {
 
   private alias(state: BrowserState): string { return state.connection.sshAlias ?? state.connection.name }
   private notify(state: BrowserState): void {
-    if (!state.window.isDestroyed()) state.window.webContents.send('remote-browser:downloads-changed', state.downloads)
+    if (!state.window.isDestroyed() && !state.controller.signal.aborted) {
+      state.window.webContents.send('remote-browser:transfers-changed', state.history)
+    }
   }
 
-  downloads(event: Electron.IpcMainInvokeEvent) { return this.state(event).downloads }
-  cancelDownload(event: Electron.IpcMainInvokeEvent, id: string): void { this.state(event).transfers.get(id)?.abort() }
+  transferHistory(event: Electron.IpcMainInvokeEvent) { return this.state(event).history }
+  cancelTransfer(event: Electron.IpcMainInvokeEvent, id: string): void { this.state(event).transfers.get(id)?.abort() }
   revealDownload(event: Electron.IpcMainInvokeEvent, id: string): void {
-    const item = this.state(event).downloads.find(item => item.id === id && item.state === 'complete')
+    const item = this.state(event).history.find(item => item.id === id && item.direction === 'download' && item.state === 'complete')
     if (item) shell.showItemInFolder(item.destination)
   }
   async external(event: Electron.IpcMainInvokeEvent, url: string): Promise<void> {
@@ -299,7 +312,7 @@ export class RemoteBrowserWindows {
     const path = remoteBrowserPath(rawPath)
     if (!path.startsWith('/')) throw new Error('Choose a file from the remote file list.')
     const scope = this.sudoFor(state, path)
-    if (state.choosingDestination || state.transfers.size >= 2) throw new Error('Wait for a download to finish before starting another.')
+    if (state.choosingDestination || state.transfers.size >= 2) throw new Error('Wait for a transfer to finish before starting another.')
     const signal = state.controller.signal
     state.choosingDestination = true
     let destination: string | undefined
@@ -310,35 +323,72 @@ export class RemoteBrowserWindows {
       if (result.canceled || !result.filePath || signal.aborted || scope?.controller.signal.aborted) return
       destination = result.filePath
     } finally { state.choosingDestination = false }
-    if ([...this.states.values()].some(other => other.downloads.some(item => item.state === 'downloading' && item.destination === destination))) {
+    if ([...this.states.values()].some(other => other.history.some(item => item.state === 'downloading' && item.destination === destination))) {
       throw new Error('A download to that destination is already running.')
     }
     state.context.downloadDirectory = dirname(destination)
-    const item: RemoteBrowserDownload = { id: randomUUID(), path, name: basename(path), destination,
+    const item: RemoteBrowserTransfer = { id: randomUUID(), direction: 'download', name: basename(path), destination,
       receivedBytes: 0, state: 'downloading' }
-    // Keep a slow in-flight download reachable while shorter transfers finish.
-    state.downloads = [item, ...state.downloads.filter(value => value.state === 'downloading'),
-      ...state.downloads.filter(value => value.state !== 'downloading')].slice(0, 20)
+    void this.track(state, item, async signal => {
+      const onProgress = (bytes: number) => { item.receivedBytes = bytes; this.notify(state) }
+      if (scope) await this.withSudo(state, scope, signal,
+        (transport, scopedSignal) => transport.download(path, destination, scopedSignal, onProgress))
+      else await downloadRemoteFile(this.alias(state), '/', path, destination, { signal, onProgress })
+    }, scope)
+  }
+
+  async upload(event: Electron.IpcMainInvokeEvent, directory: unknown, paths: string[]): Promise<number> {
+    const state = this.state(event)
+    if (state.sudo) throw new Error('Sudo access is read-only. Lock sudo before uploading.')
+    if (typeof directory !== 'string' || !directory.startsWith('/') || directory !== state.uploadDirectory) {
+      throw new Error('Open the destination folder before uploading.')
+    }
+    if (state.transfers.size + Number(state.choosingDestination) >= 2) {
+      throw new Error('Wait for a transfer to finish before starting another.')
+    }
+    validateDroppedFiles(paths)
+    const item: RemoteBrowserTransfer = { id: randomUUID(), direction: 'upload', name: basename(paths[0]),
+      destination: directory, receivedBytes: 0, completedFiles: 0, totalFiles: paths.length, state: 'uploading' }
+    await this.track(state, item, async signal => {
+      const deadline = AbortSignal.timeout(15 * 60_000)
+      try {
+        await uploadRemoteBrowserFiles(this.alias(state), directory, paths, AbortSignal.any([signal, deadline]), progress => {
+          Object.assign(item, progress)
+          this.notify(state)
+        })
+      } catch (error) {
+        if (deadline.aborted) throw new Error('Upload timed out after 15 minutes.')
+        throw error
+      }
+    })
+    return item.completedFiles ?? 0
+  }
+
+  private track(state: BrowserState, item: RemoteBrowserTransfer,
+    operation: (signal: AbortSignal) => Promise<void>, scope?: SudoScope): Promise<void> {
+    // Keep active transfers reachable even as shorter transfers fill the history.
+    state.history = [item, ...state.history.filter(value => state.transfers.has(value.id)),
+      ...state.history.filter(value => !state.transfers.has(value.id))].slice(0, 20)
     const controller = new AbortController()
     state.transfers.set(item.id, controller)
     this.notify(state)
     const transfer = (async () => {
       try {
-        const onProgress = (bytes: number) => { item.receivedBytes = bytes; this.notify(state) }
-        if (scope) await this.withSudo(state, scope, controller.signal,
-          (transport, scopedSignal) => transport.download(path, destination, scopedSignal, onProgress))
-        else await downloadRemoteFile(this.alias(state), '/', path, destination, { signal: controller.signal, onProgress })
+        await operation(controller.signal)
         item.state = 'complete'
       } catch (error) {
         item.state = controller.signal.aborted || scope?.controller.signal.aborted ? 'cancelled' : 'error'
-        if (item.state === 'error') item.error = error instanceof Error ? error.message : String(error)
+        if (item.state === 'error') {
+          const detail = error instanceof Error ? error.message : String(error)
+          item.error = detail.trim().split('\n').at(-1)?.replace(/^(ValueError|PermissionError|OSError): /, '')
+        }
       } finally { state.transfers.delete(item.id); this.notify(state) }
     })()
     this.transfers.add(transfer)
-    void transfer.finally(() => this.transfers.delete(transfer))
+    return transfer.finally(() => this.transfers.delete(transfer))
   }
 
-  hasActiveDownloads(): boolean { return this.transfers.size > 0 || [...this.states.values()].some(state => state.choosingDestination) }
+  hasActiveTransfers(): boolean { return this.transfers.size > 0 || [...this.states.values()].some(state => state.choosingDestination) }
   async shutdown(): Promise<void> {
     for (const state of this.states.values()) state.window.destroy()
     await Promise.allSettled([...this.transfers, ...this.disposals])

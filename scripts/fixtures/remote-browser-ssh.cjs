@@ -1,5 +1,29 @@
 // Synthetic responses only; this executable never contacts a host or executes
 // payload paths. Exact production Python readers are covered by unit fixtures.
+exports.respondUpload = function respondUpload(script, data, fixtureRoot) {
+  if (!script.includes('.panepilot-upload-')) return false
+  const split = data.indexOf('\n')
+  const header = JSON.parse(data.slice(0, split))
+  const body = data.slice(split + 1)
+  if (header.root !== '/' || header.directory !== 'fixture/remote' || header.size !== Buffer.byteLength(body)) process.exit(94)
+  if (header.name === 'wait.txt' || header.name === 'finish.txt') {
+    process.stdout.write(JSON.stringify({ bytes: 1 }) + '\n')
+    const release = require('node:path').join(fixtureRoot, 'finish-upload')
+    const timer = setInterval(() => {
+      if (header.name === 'finish.txt' && require('node:fs').existsSync(release)) {
+        clearInterval(timer)
+        process.stdout.write(JSON.stringify({ bytes: header.size, path: '/fixture/remote/finish.txt' }) + '\n')
+      }
+    }, 25)
+    setTimeout(() => process.exit(95), 15000).unref()
+    return true
+  }
+  if (header.name !== 'draft.txt' || body !== 'Saved files source.\n') process.exit(96)
+  require('node:fs').writeFileSync(require('node:path').join(fixtureRoot, 'uploaded.txt'), body, { flag: 'wx' })
+  process.stdout.write(JSON.stringify({ bytes: header.size, path: '/fixture/remote/draft.txt' }) + '\n')
+  return true
+}
+
 exports.respond = function respond(script, payload, fixtureRoot) {
   const fs = require('node:fs')
   const path = require('node:path')
@@ -37,6 +61,7 @@ exports.respond = function respond(script, payload, fixtureRoot) {
     const entries = current === '/fixture/remote' ? [entry('child', 'directory'), entry('many', 'directory'), entry('README.md'), entry('guide.md'), entry('paper.pdf'), entry('pixel.svg'), entry('slow.txt'), ...Array.from(sources.keys(), name => entry(name)), ...(payload.showHidden ? [entry('.hidden')] : [])]
       : current === '/fixture/remote/many' ? Array.from({ length: 5000 }, (_, index) => entry(`file-${index}.txt`))
         : current === '/fixture/remote/child' ? [] : [{ ...entry('remote', 'directory'), path: '/fixture/remote' }]
+    if (current === '/fixture/remote' && fs.existsSync(path.join(fixtureRoot, 'uploaded.txt'))) entries.push(entry('draft.txt'))
     json({ path: current, homePath: '/fixture/remote', parentPath: current === '/' ? null : path.posix.dirname(current), entries, truncated: current.endsWith('/many') })
     return true
   }

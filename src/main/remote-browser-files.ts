@@ -1,7 +1,8 @@
-import { posix } from 'node:path'
+import { basename, posix } from 'node:path'
 import type { FilePreview } from '../shared/types'
 import type { RemoteBrowserListing } from '../shared/remoteBrowser'
 import { runRemotePythonAsync } from './remote-file-service'
+import { closeDroppedFiles, openDroppedFiles, streamRemoteDrop } from './terminal-drop-service'
 
 /** This browser explicitly explores the host, independently of project Files. */
 export function remoteBrowserPath(value: unknown): string {
@@ -81,4 +82,34 @@ export function listRemoteBrowserFiles(alias: string, path: unknown, showHidden:
 export function previewRemoteBrowserFile(alias: string, path: unknown, signal?: AbortSignal): Promise<FilePreview> {
   return runRemotePythonAsync(alias, REMOTE_BROWSER_PREVIEW_SCRIPT,
     { path: remoteBrowserPath(path) }, 8 * 1024 * 1024, 20_000, signal)
+}
+
+export async function uploadRemoteBrowserFiles(
+  alias: string, directory: string, paths: string[], signal: AbortSignal,
+  onProgress: (item: { name: string; completedFiles: number; totalFiles: number; receivedBytes: number; totalBytes: number }) => void
+): Promise<void> {
+  if (!directory.startsWith('/') || remoteBrowserPath(directory) !== directory || directory.includes('\\')) {
+    throw new Error('Choose a remote folder before uploading.')
+  }
+  const files = await openDroppedFiles(paths, signal)
+  try {
+    const totalBytes = files.reduce((sum, file) => sum + file.size, 0)
+    let completedBytes = 0
+    let completedFiles = 0
+    for (const file of files) {
+      signal.throwIfAborted()
+      const name = basename(file.path)
+      const progress = (bytes: number) => onProgress({ name, completedFiles, totalFiles: files.length,
+        receivedBytes: completedBytes + bytes, totalBytes })
+      progress(0)
+      // Walk the canonical listing from / with O_NOFOLLOW on every component,
+      // including the destination itself, in case it changed after listing.
+      await streamRemoteDrop(alias, '/', name, file.size, file.file, signal, progress, directory.slice(1) || '.')
+      completedBytes += file.size
+      completedFiles++
+      progress(0)
+    }
+  } finally {
+    await closeDroppedFiles(files)
+  }
 }

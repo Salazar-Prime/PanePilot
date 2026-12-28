@@ -109,7 +109,7 @@ const appUpdates = new AppUpdateService({
   readConfig: async () => JSON.parse(await readFile(join(process.resourcesPath, 'panepilot-updates.json'), 'utf8')),
   loadBridge: async () => (await import('electron-sparkle-updater')).loadSparkleBridgeForApp(),
   notify: (state) => { if (mainWindow && !mainWindow.webContents.isDestroyed()) mainWindow.webContents.send('updates:changed', state) },
-  restartBlocker: () => terminalDrops?.hasActiveTransfers() || remoteBrowsers?.hasActiveDownloads()
+  restartBlocker: () => terminalDrops?.hasActiveTransfers() || remoteBrowsers?.hasActiveTransfers()
     ? 'Wait for file transfers to finish before updating.' : terminals?.updateRestartBlocker() ?? null
 })
 
@@ -261,8 +261,9 @@ function registerIpc(): void {
   ipcMain.handle('remote-browser:release-pdf', (event, id) => remoteBrowsers.releasePdf(event, id))
   ipcMain.handle('remote-browser:print-pdf', (event, id) => appUpdates.protectRestartWhile(() => remoteBrowsers.printPdf(event, id)))
   ipcMain.handle('remote-browser:download', (event, path) => remoteBrowsers.download(event, path))
-  ipcMain.handle('remote-browser:cancel-download', (event, id) => remoteBrowsers.cancelDownload(event, id))
-  ipcMain.handle('remote-browser:downloads', event => remoteBrowsers.downloads(event))
+  ipcMain.handle('remote-browser:upload', (event, directory, paths) => remoteBrowsers.upload(event, directory, paths))
+  ipcMain.handle('remote-browser:cancel-transfer', (event, id) => remoteBrowsers.cancelTransfer(event, id))
+  ipcMain.handle('remote-browser:transfers', event => remoteBrowsers.transferHistory(event))
   ipcMain.handle('remote-browser:reveal-download', (event, id) => remoteBrowsers.revealDownload(event, id))
   ipcMain.handle('remote-browser:external', (event, url) => remoteBrowsers.external(event, url))
   const powerSavingSender = (event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) => {

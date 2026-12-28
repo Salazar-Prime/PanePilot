@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronRight, File, FileCode2, FileImage, FileText, Folder, FolderOpen, Home, Loader2, RefreshCw, Search, Server, Shield, ShieldCheck, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpFromLine, ArrowDownUp, Check, ChevronRight, File, FileCode2, FileImage, FileText, Folder, FolderOpen, Home, Loader2, RefreshCw, Search, Server, Shield, ShieldCheck, X } from 'lucide-react'
 import type { FilePreview } from '@shared/types'
-import type { RemoteBrowserApi, RemoteBrowserContext, RemoteBrowserDownload, RemoteBrowserEntry, RemoteBrowserListing } from '@shared/remoteBrowser'
+import type { RemoteBrowserApi, RemoteBrowserContext, RemoteBrowserTransfer, RemoteBrowserEntry, RemoteBrowserListing } from '@shared/remoteBrowser'
 import { fileLanguage } from '../lib/fileLanguage'
 import { MarkdownPreview, type MarkdownPreviewAnchor } from './MarkdownPreview'
 import { PdfPreview } from './PdfPreview'
@@ -9,6 +9,8 @@ import { RemoteSource } from './RemoteSource'
 import '../remote-browser.css'
 
 const ROW_HEIGHT = 34
+const isFileDrag = (event: DragEvent): boolean => event.dataTransfer.types.includes('Files')
+const inProgress = (item: RemoteBrowserTransfer): boolean => item.state === 'uploading' || item.state === 'downloading'
 const message = (error: unknown): string =>
   (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method 'remote-browser:[^']+': (?:Error: )?/, '')
 const bytes = (size: number): string => size < 1024 ? `${size} B` : size < 1024 ** 2 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1024 ** 2).toFixed(1)} MB`
@@ -46,7 +48,11 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
   const [previewError, setPreviewError] = useState('')
   const [source, setSource] = useState(false)
   const [anchor, setAnchor] = useState<MarkdownPreviewAnchor | null>(null)
-  const [downloads, setDownloads] = useState<RemoteBrowserDownload[]>([])
+  const [transfers, setTransfers] = useState<RemoteBrowserTransfer[]>([])
+  const [dragging, setDragging] = useState(false)
+  const dragDepth = useRef(0)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const refreshRequest = useRef(0)
   const [choosingDestination, setChoosingDestination] = useState(false)
   const [history, setHistory] = useState({ paths: [] as string[], index: -1 })
   const [split, setSplit] = useState(42)
@@ -69,10 +75,21 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
   const layoutRef = useRef<HTMLDivElement>(null)
   const pathRef = useRef<HTMLInputElement>(null)
   const navigation = useRef(0)
+  const listedNavigation = useRef(0)
   const previewRequest = useRef(0)
   const mounted = useRef(true)
   const hiddenRef = useRef(hidden)
   hiddenRef.current = hidden
+
+  const clearDrag = useCallback(() => { dragDepth.current = 0; setDragging(false) }, [])
+  useEffect(() => {
+    window.addEventListener('blur', clearDrag)
+    window.addEventListener('dragend', clearDrag)
+    return () => {
+      window.removeEventListener('blur', clearDrag)
+      window.removeEventListener('dragend', clearDrag)
+    }
+  }, [clearDrag])
 
   const navigate = useCallback(async (path: string, historyIndex?: number, showHidden = hiddenRef.current) => {
     const scope = sudoScopeRef.current
@@ -86,6 +103,7 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
       const result = await api.list(path, showHidden)
       if (!mounted.current || version !== navigation.current) return
       failedDirectory.current = ''
+      listedNavigation.current = version
       currentPath.current = result.path
       setListing(result); setPathDraft(result.path); setSelection(null); setPreview(null); setPreviewError(''); setQuery('')
       setHistory(previous => {
@@ -104,7 +122,7 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
     mounted.current = true
     let cancelled = false
     let receivedEvent = false
-    const stop = api.onDownloads(items => { receivedEvent = true; if (!cancelled) setDownloads(items) })
+    const stop = api.onTransfers(items => { receivedEvent = true; if (!cancelled) setTransfers(items) })
     const stopSudo = api.onSudoScope(scope => {
       sudoScopeRef.current = scope
       setSudoScope(scope)
@@ -124,7 +142,7 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
       setError('')
       if (!navigatingOutside.current) void navigate(currentPath.current || contextRef.current?.initialPath || '~')
     })
-    void api.downloads().then(items => { if (!cancelled && !receivedEvent) setDownloads(items) }).catch(() => {})
+    void api.transfers().then(items => { if (!cancelled && !receivedEvent) setTransfers(items) }).catch(() => {})
     void api.context().then(value => {
       if (cancelled) return
       setContext(value); setPathDraft(value.initialPath)
@@ -225,15 +243,57 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
   }, [context, listing, navigate, sudoPrompt])
 
   const selectedFile = selection?.kind === 'file' ? selection : null
-  const activeDownloads = downloads.filter(item => item.state === 'downloading').length
+  const activeTransfers = transfers.filter(inProgress).length
+  const uploadBlocked = sudoScope || sudoBusy || sudoPrompt ? 'Sudo access is read-only.'
+    : !listing || loading || failedDirectory.current || pathDraft !== listing.path ? 'Open the destination folder first.'
+    : activeTransfers + Number(choosingDestination) >= 2 ? 'Wait for a transfer to finish.' : ''
+  const upload = async (files: File[]) => {
+    if (!files.length) return
+    if (!listing || uploadBlocked) { setError(uploadBlocked); return }
+    const directory = listing.path
+    const stillHere = () => mounted.current && !sudoScopeRef.current &&
+      listedNavigation.current === navigation.current && currentPath.current === directory
+    let refresh: number | undefined
+    setError('')
+    try {
+      const completed = await api.upload(directory, files)
+      if (!completed || !stillHere()) return
+      // Refresh in place; never reset the preview, filter, selection or scroll.
+      refresh = ++refreshRequest.current
+      const version = navigation.current
+      const fresh = await api.list(directory, hiddenRef.current)
+      if (stillHere() && version === navigation.current && refresh === refreshRequest.current && fresh.path === directory) setListing(fresh)
+    } catch (failure) {
+      if (stillHere() && (!refresh || refresh === refreshRequest.current)) setError(message(failure))
+    }
+  }
   const language = selectedFile && preview && !preview.binary ? fileLanguage(selectedFile.name, preview.content) : undefined
   const previewLabel = selectedFile && isPdf(selectedFile.name) ? 'PDF preview'
     : selectedFile && isMarkdown(selectedFile.name) && !source ? 'Markdown preview'
     : language ? `${language.label} source` : 'Preview'
-  return <div className="remote-browser">
+  return <div className="remote-browser"
+    onDragEnterCapture={event => {
+      if (!isFileDrag(event)) return
+      event.preventDefault()
+      if (++dragDepth.current === 1) setDragging(true)
+    }}
+    onDragOverCapture={event => {
+      if (!isFileDrag(event)) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.dataTransfer.dropEffect = uploadBlocked ? 'none' : 'copy'
+    }}
+    onDragLeaveCapture={() => { if (--dragDepth.current <= 0) clearDrag() }}
+    onDropCapture={event => {
+      clearDrag()
+      if (!isFileDrag(event)) return
+      event.preventDefault()
+      event.stopPropagation()
+      void upload(Array.from(event.dataTransfer.files))
+    }}>
     <header className="rb-titlebar">
       <div><Server size={15} /><strong>{context?.connectionName ?? 'Remote files'}</strong><span className="rb-tag">SSH</span></div>
-      <span>Remote file browser</span><span className="rb-readonly">Read-only on host</span>
+      <span>Remote file browser</span><span className="rb-readonly">{sudoScope ? 'Read-only on host' : 'Uploads: 20 files · 1 GB max'}</span>
     </header>
     <nav className="rb-navigation" aria-label="Remote folder navigation">
       <button title="Back" aria-label="Back" disabled={history.index <= 0} onClick={() => void navigate(history.paths[history.index - 1], history.index - 1)}><ArrowLeft size={16} /></button>
@@ -247,10 +307,22 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
         </button>
       </form>
       <button title="Refresh folder" aria-label="Refresh folder" onClick={() => void navigate(listing?.path ?? pathDraft)}><RefreshCw size={15} className={loading ? 'rb-spin' : ''} /></button>
+      <input hidden ref={fileInput} type="file" multiple onChange={event => {
+        void upload(Array.from(event.currentTarget.files ?? []))
+        event.currentTarget.value = ''
+      }} />
+      <button className="rb-upload-button" disabled={!!uploadBlocked} title={uploadBlocked || 'Upload files to ' + listing?.path}
+        onClick={() => fileInput.current?.click()}><ArrowUpFromLine size={14} />Upload</button>
     </nav>
     {error && <div className="rb-error" role="alert"><span>{error}</span>{/permission denied|operation not permitted|eacces/i.test(error) && /^\//.test(failedDirectory.current) && !sudoScope && <button className="rb-error-action" onClick={() => openSudoPrompt(failedDirectory.current)}><Shield size={13} />Open with sudo</button>}<button aria-label="Dismiss error" onClick={() => setError('')}><X size={14} /></button></div>}
     {sudoScope && <div className="rb-sudo-scope"><ShieldCheck size={13} /><span>Read-only elevated access</span><code title={sudoScope}>{sudoScope}</code><span>Locks after 5 minutes idle</span></div>}
     <div className="rb-workspace" ref={layoutRef} style={{ gridTemplateColumns: `${split}% 5px minmax(0,1fr)` }}>
+      {dragging && !sudoPrompt && <div className={`rb-drop-target${uploadBlocked ? ' is-blocked' : ''}`} role="status">
+        {uploadBlocked ? <><Shield size={26} /><strong>{uploadBlocked}</strong></> : <>
+          <ArrowUpFromLine size={28} /><strong>Drop to upload to {context?.connectionName}</strong>
+          <code>{listing?.path}</code><span>Up to 20 files · 1 GB total · Existing files won’t be replaced</span>
+        </>}
+      </div>}
       <section className="rb-explorer" aria-label="Remote files">
         <div className="rb-locations">
           <button onClick={() => void navigate(listing?.homePath ?? '~')} title="Remote home"><Home size={14} />Home</button>
@@ -298,7 +370,7 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
         <div className="rb-preview-heading"><div><span>{previewLabel}</span><strong title={selection?.path}>{selection?.name ?? 'Select a file'}</strong></div>
           {selectedFile && <div className="rb-preview-actions">
             {preview && isMarkdown(selectedFile.name) && <button aria-pressed={source} onClick={() => setSource(value => !value)}>{source ? 'Preview' : 'Source'}</button>}
-            <button className="rb-download-button" disabled={choosingDestination || activeDownloads >= 2} onClick={() => void download(selectedFile.path)}><ArrowDownToLine size={14} />Download</button>
+            <button className="rb-download-button" disabled={choosingDestination || activeTransfers >= 2} onClick={() => void download(selectedFile.path)}><ArrowDownToLine size={14} />Download</button>
           </div>}
         </div>
         <div className="rb-preview-content">
@@ -309,7 +381,7 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
             : preview ? <>
               {preview.truncated && <div className="rb-notice">{preview.binary ? 'Image exceeds the 5 MB preview limit.' : 'Preview shows the first 1 MB.'} Download for the complete file.</div>}
               {preview.imageDataUrl ? <div className="rb-image"><img src={preview.imageDataUrl} alt={selection.name} /></div>
-                : preview.binary ? <div className="rb-empty"><File size={30} /><p>No preview for this file type.</p><button onClick={() => void download(selection.path)} disabled={choosingDestination || activeDownloads >= 2}><ArrowDownToLine size={14} />Download file</button></div>
+                : preview.binary ? <div className="rb-empty"><File size={30} /><p>No preview for this file type.</p><button onClick={() => void download(selection.path)} disabled={choosingDestination || activeTransfers >= 2}><ArrowDownToLine size={14} />Download file</button></div>
                 : isMarkdown(selection.name) && !source ? <div className="rb-document"><MarkdownPreview projectId={null} path={selection.path.slice(1)} content={preview.content} anchor={anchor} loadImage={loadImage} openExternal={openExternal} allowExternalImages={!sudoScope} onError={setError}
                   onOpenProjectPath={(path, fragment) => void selectFile({ path: '/' + path, name: path.split('/').pop()!, kind: 'file', size: null, symlink: false, modifiedAt: '' }, fragment)} /></div>
                   : <RemoteSource key={selection.path} content={preview.content} grammar={language?.grammar} />}
@@ -317,15 +389,24 @@ export function RemoteFileBrowser({ api = window.remoteBrowser! }: { api?: Remot
         </div>
       </section>
     </div>
-    <section className="rb-transfers" aria-label="Downloads">
-      <header><span><ArrowDownToLine size={14} />Downloads on this Mac{activeDownloads > 0 && <b>{activeDownloads} active</b>}</span><span>{downloads.length ? 'Closing this window cancels unfinished transfers' : 'Choose a destination when downloading'}</span></header>
-      {downloads.length ? <div className="rb-transfer-list">{downloads.map(item => <div className={`rb-transfer rb-transfer-${item.state}`} key={item.id}>
-        {item.state === 'downloading' ? <Loader2 size={14} className="rb-spin" /> : item.state === 'complete' ? <Check size={14} /> : <X size={14} />}
-        <div><strong title={item.destination}>{item.name}</strong><span title={item.error ?? item.destination}>{item.error ?? item.destination}</span></div>
-        <span>{bytes(item.receivedBytes)} · {item.state === 'downloading' ? 'Receiving' : item.state === 'complete' ? 'Complete' : item.state === 'cancelled' ? 'Cancelled' : 'Failed'}</span>
-        {item.state === 'downloading' ? <button onClick={() => void api.cancelDownload(item.id).catch(failure => setError(message(failure)))}>Cancel</button>
-          : item.state === 'complete' ? <button onClick={() => void api.revealDownload(item.id).catch(failure => setError(message(failure)))}>Reveal</button> : <span />}
-      </div>)}</div> : <div className="rb-no-transfers">No transfers yet. Previews don’t save files to your Downloads folder.</div>}
+    <section className="rb-transfers" aria-label="Transfers">
+      <header><span><ArrowDownUp size={14} />Transfers{activeTransfers > 0 && <b>{activeTransfers} active</b>}</span><span>{activeTransfers > 0 && 'Closing this window cancels unfinished transfers'}</span></header>
+      {transfers.length ? <div className="rb-transfer-list">{transfers.map(item => {
+        const isUpload = item.direction === 'upload'
+        const Direction = isUpload ? ArrowUpFromLine : ArrowDownToLine
+        const status = item.state === 'complete' ? (isUpload ? 'Uploaded' : 'Downloaded')
+          : item.state === 'cancelled' ? 'Cancelled' : item.state === 'error' ? 'Failed' : isUpload ? 'Uploading' : 'Downloading'
+        return <div className={`rb-transfer rb-transfer-${item.state}`} key={item.id}>
+          <Direction size={15} aria-label={isUpload ? 'Upload' : 'Download'} />
+          <div><strong title={item.name}>{item.name}</strong><span title={item.error ?? item.destination}>{item.error ?? item.destination}</span></div>
+          <span>{item.totalFiles && item.totalFiles > 1 ? `${item.completedFiles}/${item.totalFiles} files · ` : ''}
+            {bytes(item.receivedBytes)}{item.state === 'uploading' && item.totalBytes !== undefined && ` / ${bytes(item.totalBytes)}`} · {status}</span>
+          {inProgress(item) ? <button onClick={() => void api.cancelTransfer(item.id).catch(failure => setError(message(failure)))}>Cancel</button>
+            : item.state === 'complete' && !isUpload ? <button onClick={() => void api.revealDownload(item.id).catch(failure => setError(message(failure)))}>Reveal</button>
+            : item.state === 'complete' ? <Check size={15} /> : <span />}
+          {item.state === 'uploading' && <progress aria-label="Upload progress" value={item.receivedBytes} max={item.totalBytes || 1} />}
+        </div>
+      })}</div> : <div className="rb-no-transfers">{sudoScope ? 'Uploads are disabled in read-only sudo mode.' : 'Drop files into this window to upload to the open folder. Existing files won’t be replaced.'}</div>}
     </section>
     <dialog ref={sudoDialogRef} className="rb-sudo-modal" aria-labelledby="rb-sudo-title" onCancel={event => { event.preventDefault(); closeSudoPrompt() }}>
       <div className="rb-modal-icon"><Shield size={19} /></div><h2 id="rb-sudo-title">Open protected folder</h2>

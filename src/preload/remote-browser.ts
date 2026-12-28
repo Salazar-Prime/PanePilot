@@ -1,5 +1,5 @@
-import { contextBridge, ipcRenderer } from 'electron'
-import type { RemoteBrowserApi, RemoteBrowserDownload } from '../shared/remoteBrowser'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { RemoteBrowserApi, RemoteBrowserTransfer } from '../shared/remoteBrowser'
 
 const api: RemoteBrowserApi = {
   context: () => ipcRenderer.invoke('remote-browser:context'),
@@ -17,14 +17,19 @@ const api: RemoteBrowserApi = {
   releasePdfSnapshot: id => ipcRenderer.invoke('remote-browser:release-pdf', id),
   printPdfSnapshot: id => ipcRenderer.invoke('remote-browser:print-pdf', id),
   download: path => ipcRenderer.invoke('remote-browser:download', path),
-  cancelDownload: id => ipcRenderer.invoke('remote-browser:cancel-download', id),
-  downloads: () => ipcRenderer.invoke('remote-browser:downloads'),
+  upload: async (directory, files) => {
+    const paths = Array.from(files, file => webUtils.getPathForFile(file))
+    if (!paths.length || paths.some(path => !path)) throw new Error('Choose files saved on this computer.')
+    return ipcRenderer.invoke('remote-browser:upload', directory, paths)
+  },
+  cancelTransfer: id => ipcRenderer.invoke('remote-browser:cancel-transfer', id),
+  transfers: () => ipcRenderer.invoke('remote-browser:transfers'),
   revealDownload: id => ipcRenderer.invoke('remote-browser:reveal-download', id),
   openExternal: url => ipcRenderer.invoke('remote-browser:external', url),
-  onDownloads: listener => {
-    const receive = (_event: Electron.IpcRendererEvent, items: RemoteBrowserDownload[]) => listener(items)
-    ipcRenderer.on('remote-browser:downloads-changed', receive)
-    return () => ipcRenderer.removeListener('remote-browser:downloads-changed', receive)
+  onTransfers: listener => {
+    const receive = (_event: Electron.IpcRendererEvent, items: RemoteBrowserTransfer[]) => listener(items)
+    ipcRenderer.on('remote-browser:transfers-changed', receive)
+    return () => ipcRenderer.removeListener('remote-browser:transfers-changed', receive)
   }
 }
 contextBridge.exposeInMainWorld('remoteBrowser', api)

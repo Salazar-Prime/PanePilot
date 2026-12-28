@@ -11,6 +11,42 @@ import { droppedPathsText, type TerminalDropProgress, type TerminalDropResult } 
 export const MAX_DROP_BYTES = 1024 * 1024 * 1024
 export const MAX_DROP_FILES = 20
 
+export function validateDroppedFiles(paths: string[]): void {
+  if (!Array.isArray(paths) || !paths.length || paths.length > MAX_DROP_FILES ||
+    paths.some((path) => typeof path !== 'string' || !isAbsolute(path) || path.length > 8192)) {
+    throw new Error(`Drop up to ${MAX_DROP_FILES} files from your computer.`)
+  }
+  droppedPathsText(paths)
+}
+
+export async function closeDroppedFiles(files: Array<{ file: FileHandle }>): Promise<void> {
+  await Promise.all(files.map(({ file }) => file.close().catch(() => {})))
+}
+
+export async function openDroppedFiles(
+  paths: string[], signal: AbortSignal
+): Promise<Array<{ path: string; file: FileHandle; size: number }>> {
+  validateDroppedFiles(paths)
+  const files: Array<{ path: string; file: FileHandle; size: number }> = []
+  try {
+    let total = 0
+    for (const path of paths) {
+      signal.throwIfAborted()
+      const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+      files.push({ path, file, size: 0 })
+      const stat = await file.stat()
+      if (!stat.isFile()) throw new Error('Drop files or images, not folders or special files.')
+      total += stat.size
+      if (total > MAX_DROP_BYTES) throw new Error('Each drop is limited to 1 GB in total.')
+      files[files.length - 1] = { path: await realpath(path), file, size: stat.size }
+    }
+    return files
+  } catch (error) {
+    await closeDroppedFiles(files)
+    throw error
+  }
+}
+
 // Directory descriptors keep every mutation inside the canonical project even
 // if a metadata directory is replaced by a symlink during the transfer.
 export const RECEIVE_DROP_SCRIPT = String.raw`
@@ -230,11 +266,10 @@ export class TerminalDropService {
   }
 
   private async transfer(projectId: string, paths: string[], sessionId: string | null, directory?: string): Promise<TerminalDropResult> {
-    if (typeof projectId !== 'string' || !Array.isArray(paths) || !paths.length || paths.length > MAX_DROP_FILES ||
-      paths.some((path) => typeof path !== 'string' || !isAbsolute(path) || path.length > 8192)) {
+    if (typeof projectId !== 'string') {
       throw new Error(`Drop up to ${MAX_DROP_FILES} files from your computer.`)
     }
-    droppedPathsText(paths)
+    validateDroppedFiles(paths)
     const project = this.store.getProjectForRuntime(projectId)
     const connection = project && this.store.getConnection(project.connectionId)
     if (!project || project.archived || !connection) throw new Error('The target project is no longer available.')
@@ -242,7 +277,7 @@ export class TerminalDropService {
     const controller = new AbortController()
     this.active.add(controller)
     const timer = setTimeout(() => controller.abort(), 15 * 60_000)
-    const files: Array<{ path: string; file: FileHandle; size: number }> = []
+    let files: Array<{ path: string; file: FileHandle; size: number }> = []
     let event: TerminalDropProgress | null = null
     const publish = () => {
       if (!event) return
@@ -256,16 +291,8 @@ export class TerminalDropService {
       this.notify(snapshot)
     }
     try {
-      let total = 0
-      for (const path of paths) {
-        const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
-        files.push({ path, file, size: 0 })
-        const stat = await file.stat()
-        if (!stat.isFile()) throw new Error('Drop files or images, not folders or special files.')
-        total += stat.size
-        if (total > MAX_DROP_BYTES) throw new Error('Each drop is limited to 1 GB in total.')
-        files[files.length - 1] = { path: await realpath(path), file, size: stat.size }
-      }
+      files = await openDroppedFiles(paths, controller.signal)
+      const total = files.reduce((sum, item) => sum + item.size, 0)
       if (connection.kind === 'local' && directory === undefined) {
         const localPaths = files.map((item) => item.path)
         droppedPathsText(localPaths)
@@ -310,7 +337,7 @@ export class TerminalDropService {
     } finally {
       clearTimeout(timer)
       this.active.delete(controller)
-      await Promise.all(files.map(({ file }) => file.close().catch(() => {})))
+      await closeDroppedFiles(files)
     }
   }
 }

@@ -16,13 +16,16 @@ export interface RemoteBrowserListing {
   entries: RemoteBrowserEntry[]
   truncated: boolean
 }
-export interface RemoteBrowserDownload {
+export interface RemoteBrowserTransfer {
   id: string
-  path: string
+  direction: 'download' | 'upload'
   name: string
   destination: string
   receivedBytes: number
-  state: 'downloading' | 'complete' | 'cancelled' | 'error'
+  totalBytes?: number
+  completedFiles?: number
+  totalFiles?: number
+  state: 'downloading' | 'uploading' | 'complete' | 'cancelled' | 'error'
   error?: string
 }
 export interface RemoteBrowserApi {
@@ -37,11 +40,12 @@ export interface RemoteBrowserApi {
   releasePdfSnapshot(id: string): Promise<void>
   printPdfSnapshot(id: string): Promise<void>
   download(path: string): Promise<void>
-  cancelDownload(id: string): Promise<void>
-  downloads(): Promise<RemoteBrowserDownload[]>
+  upload(directory: string, files: File[]): Promise<number>
+  cancelTransfer(id: string): Promise<void>
+  transfers(): Promise<RemoteBrowserTransfer[]>
   revealDownload(id: string): Promise<void>
   openExternal(url: string): Promise<void>
-  onDownloads(listener: (items: RemoteBrowserDownload[]) => void): () => void
+  onTransfers(listener: (items: RemoteBrowserTransfer[]) => void): () => void
 }
 
 // Only these channels are available to the separate browser window. Its
@@ -50,6 +54,6 @@ export const REMOTE_BROWSER_CHANNELS = [
   'remote-browser:unlock-sudo', 'remote-browser:lock-sudo',
   'remote-browser:context', 'remote-browser:list', 'remote-browser:preview',
   'remote-browser:pdf', 'remote-browser:accept-pdf', 'remote-browser:release-pdf',
-  'remote-browser:print-pdf', 'remote-browser:download', 'remote-browser:cancel-download',
-  'remote-browser:downloads', 'remote-browser:reveal-download', 'remote-browser:external'
+  'remote-browser:print-pdf', 'remote-browser:download', 'remote-browser:upload', 'remote-browser:cancel-transfer',
+  'remote-browser:transfers', 'remote-browser:reveal-download', 'remote-browser:external'
 ] as const

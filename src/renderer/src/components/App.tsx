@@ -1907,8 +1907,8 @@ export function App() {
   const commandPaletteCommands: CommandPaletteCommand[] = [
     ...(project && connection?.kind === 'ssh' ? [{
       id: 'action:remote-files', section: 'Current project', label: 'Explore remote files…',
-      detail: `${project.name} · Open a separate browser with previews and downloads`,
-      keywords: ['ssh', 'sftp', 'filezilla', 'download', 'markdown', 'pdf', 'browser'],
+      detail: `${project.name} · Preview, upload and download files in a separate window`,
+      keywords: ['ssh', 'sftp', 'filezilla', 'upload', 'download', 'markdown', 'pdf', 'browser'],
       icon: <FolderOpen size={15} />, action: () => window.projectConsole.remoteBrowser.open({ projectId: project.id })
     }] : []),
     {

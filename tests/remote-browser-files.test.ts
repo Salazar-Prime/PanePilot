@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, 
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { listRemoteBrowserFiles, previewRemoteBrowserFile, remoteBrowserPath } from '../src/main/remote-browser-files'
+import { listRemoteBrowserFiles, previewRemoteBrowserFile, remoteBrowserPath, uploadRemoteBrowserFiles } from '../src/main/remote-browser-files'
 import { downloadRemoteFile } from '../src/main/remote-file-service'
 
 let root: string
@@ -17,8 +17,12 @@ beforeEach(async () => {
 case "$6" in
   browser-fixture) exec /bin/sh -c "$7" ;;
   browser-slow) exec python3 -c 'import sys,time; sys.stdout.buffer.write(b"x" * 65536); sys.stdout.flush(); time.sleep(10)' ;;
-  *) exit 99 ;;
 esac
+if [ "$#" = 11 ]; then
+  shift 9
+  if [ "$1" = browser-upload ]; then exec /bin/sh -c "$2"; fi
+fi
+exit 99
 `)
   await chmod(ssh, 0o700)
   process.env.PATH = `${join(root, 'bin')}:${originalPath ?? ''}`
@@ -133,5 +137,69 @@ describe('streamed downloads', () => {
     await expect(downloadRemoteFile('browser-fixture', '/', join(root, 'missing'), destination)).rejects.toThrow()
     expect((await readdir(root)).some(file => file.endsWith('.panepilot-download'))).toBe(false)
     await expect(stat(destination)).rejects.toThrow()
+  })
+})
+
+describe('remote browser uploads', () => {
+  it('streams binary files, including an empty file, and reports per-file progress', async () => {
+    const remote = join(root, 'remote')
+    await mkdir(remote)
+    const first = join(root, 'binary.dat'), empty = join(root, 'empty.bin')
+    const bytes = Buffer.from([0, 255, 1, 128, 0, 42])
+    await writeFile(first, bytes)
+    await writeFile(empty, Buffer.alloc(0))
+    const progress: Array<{ name: string; completedFiles: number; totalFiles: number; receivedBytes: number; totalBytes: number }> = []
+    await uploadRemoteBrowserFiles('browser-upload', remote, [first, empty], new AbortController().signal, value => progress.push(value))
+    expect(await readFile(join(remote, 'binary.dat'))).toEqual(bytes)
+    expect(await readFile(join(remote, 'empty.bin'))).toEqual(Buffer.alloc(0))
+    expect(progress.at(-1)).toMatchObject({ name: 'empty.bin', completedFiles: 2, totalFiles: 2, receivedBytes: bytes.length, totalBytes: bytes.length })
+    expect(progress.some(value => value.name === 'binary.dat')).toBe(true)
+  })
+
+  it('refuses a collision without rolling back earlier completed files', async () => {
+    const remote = join(root, 'remote')
+    await mkdir(remote)
+    await writeFile(join(remote, 'second.bin'), 'keep')
+    const first = join(root, 'first.bin'), second = join(root, 'second.bin')
+    await writeFile(first, 'uploaded')
+    await writeFile(second, 'replacement')
+    await expect(uploadRemoteBrowserFiles('browser-upload', remote, [first, second], new AbortController().signal, () => {})).rejects.toThrow()
+    expect(await readFile(join(remote, 'first.bin'), 'utf8')).toBe('uploaded')
+    expect(await readFile(join(remote, 'second.bin'), 'utf8')).toBe('keep')
+  })
+
+  it('rejects a symlink destination and an already-aborted transfer', async () => {
+    const remote = join(root, 'remote')
+    await mkdir(remote)
+    const outside = join(root, 'outside')
+    await writeFile(outside, 'untouched')
+    await symlink(outside, join(remote, 'source.bin'))
+    const source = join(root, 'source.bin')
+    await writeFile(source, 'payload')
+    await expect(uploadRemoteBrowserFiles('browser-upload', remote, [source], new AbortController().signal, () => {})).rejects.toThrow()
+    expect(await readFile(outside, 'utf8')).toBe('untouched')
+    const controller = new AbortController()
+    controller.abort()
+    await expect(uploadRemoteBrowserFiles('browser-upload', remote, [source], controller.signal, () => {})).rejects.toThrow()
+  })
+
+  it('rejects a directory substituted with a symlink after listing', async () => {
+    const remote = join(root, 'remote')
+    const outside = join(root, 'outside')
+    await mkdir(outside)
+    await symlink(outside, remote)
+    const source = join(root, 'source.bin')
+    await writeFile(source, 'payload')
+    await expect(uploadRemoteBrowserFiles('browser-upload', remote, [source], new AbortController().signal, () => {})).rejects.toThrow()
+    expect(await readdir(outside)).toEqual([])
+  })
+
+  it('rejects local directories before sending any part of the batch', async () => {
+    const remote = join(root, 'remote')
+    await mkdir(remote)
+    const source = join(root, 'source.bin')
+    await writeFile(source, 'payload')
+    await expect(uploadRemoteBrowserFiles('browser-upload', remote, [source, root], new AbortController().signal, () => {})).rejects.toThrow(/folders/)
+    expect(await readdir(remote)).toEqual([])
   })
 })
